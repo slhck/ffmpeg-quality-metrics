@@ -6,9 +6,6 @@ on:
   pull_request:
     branches: [ master ]
 
-env:
-  FFMPEG_VERSION: "9.0"
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,6 +17,14 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+    - name: Read FFmpeg version from Dockerfile
+      run: |
+        VERSION=$(sed -nE 's/^ARG FFMPEG_VERSION=([0-9]+\.[0-9]+)$/\1/p' Dockerfile)
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+          echo "Could not determine FFmpeg version from Dockerfile" >&2
+          exit 1
+        fi
+        echo "FFMPEG_VERSION=${VERSION}" >> "$GITHUB_ENV"
     - name: Install uv
       uses: astral-sh/setup-uv@v3
     - name: Set up Python ${{ matrix.python-version }}

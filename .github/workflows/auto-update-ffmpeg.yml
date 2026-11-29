@@ -59,7 +59,6 @@ jobs:
         run: |
           VERSION=${{ steps.check_version.outputs.latest_version }}
           sed -i -E "s/^ARG FFMPEG_VERSION=.*/ARG FFMPEG_VERSION=${VERSION}/" Dockerfile
-          sed -i -E "s/^(  FFMPEG_VERSION: )\"[0-9.]+\"/\1\"${VERSION}\"/" .github/workflows/python-package.yml
           git diff
 
       - name: Create Pull Request
@@ -67,6 +66,8 @@ jobs:
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # GITHUB_TOKEN cannot push workflow changes; CI reads this version too.
+          add-paths: Dockerfile
           commit-message: "chore(deps): update ffmpeg to ${{ steps.check_version.outputs.latest_version }}"
           title: "chore(deps): update ffmpeg to ${{ steps.check_version.outputs.latest_version }}"
           body: |
