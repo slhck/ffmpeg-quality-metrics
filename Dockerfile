@@ -8,7 +8,7 @@ WORKDIR /ffmpeg
 RUN apt-get update && apt-get install -y wget xz-utils && rm -rf /var/lib/apt/lists/*
 
 # FFmpeg release branch to download (BtbN builds include libvmaf 3.2.1)
-ARG FFMPEG_VERSION=9.0
+ARG FFMPEG_VERSION=9.1
 
 # Detect architecture and download appropriate FFmpeg build
 RUN ARCH=$(uname -m) && \
