@@ -540,3 +540,26 @@ def misaligned_clips(tmp_path_factory):
         check=True,
     )
     return ref, dist, delay
+
+
+def test_special_characters_in_input_filenames(tmp_path):
+    """Input filenames containing quotes or colons must not break ffmpeg filtergraph parsing."""
+    import shutil
+
+    ref = tmp_path / "ref_12:30's.mkv"
+    dist = tmp_path / "dist_12:30's.mkv"
+    shutil.copy(REF, ref)
+    shutil.copy(DIST, dist)
+
+    ret = ffqm(str(ref), str(dist)).calculate(metrics=["ssim", "psnr"])
+    assert len(ret["ssim"]) > 0
+    assert len(ret["psnr"]) > 0
+
+
+def test_instances_use_distinct_temp_files():
+    """Two instances on the same input basenames should not collide on temp log paths."""
+    a = ffqm(REF, DIST)
+    b = ffqm(REF, DIST)
+    assert a.temp_files["ssim"] != b.temp_files["ssim"]
+    assert a.temp_files["psnr"] != b.temp_files["psnr"]
+    assert a.temp_files["libvmaf"] != b.temp_files["libvmaf"]
