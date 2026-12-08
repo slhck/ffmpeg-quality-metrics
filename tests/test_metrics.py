@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import shutil
 import subprocess
 from io import StringIO
 from typing import cast
@@ -540,3 +541,25 @@ def misaligned_clips(tmp_path_factory):
         check=True,
     )
     return ref, dist, delay
+
+
+def test_special_characters_in_input_filenames(tmp_path):
+    """Input filenames can contain FFmpeg filtergraph metacharacters."""
+    timestamp = "12,30" if os.name == "nt" else "12:30"
+    ref = tmp_path / f"ref_{timestamp}'s.mkv"
+    dist = tmp_path / f"dist_{timestamp}'s.mkv"
+    shutil.copy(REF, ref)
+    shutil.copy(DIST, dist)
+
+    ret = ffqm(str(ref), str(dist)).calculate(metrics=["ssim", "psnr"])
+    assert len(ret["ssim"]) > 0
+    assert len(ret["psnr"]) > 0
+
+
+def test_instances_use_distinct_temp_files():
+    """Two instances on the same input basenames should not collide on temp log paths."""
+    a = ffqm(REF, DIST)
+    b = ffqm(REF, DIST)
+    assert a.temp_files["ssim"] != b.temp_files["ssim"]
+    assert a.temp_files["psnr"] != b.temp_files["psnr"]
+    assert a.temp_files["libvmaf"] != b.temp_files["libvmaf"]

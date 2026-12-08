@@ -9,6 +9,7 @@ import math
 import os
 import re
 import tempfile
+import uuid
 import csv
 from fractions import Fraction
 from typing import Dict, List, Literal, Tuple, TypedDict, Union, cast
@@ -253,12 +254,16 @@ class FfmpegQualityMetrics:
             os.makedirs(self.tmp_dir)
         self.temp_files: Dict[FilterName, str] = {}
 
+        run_id = uuid.uuid4().hex
+        safe_ref = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(self.ref))[:64]
+        safe_dist = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(self.dist))[:64]
+
         for filter_name in self.POSSIBLE_FILTERS:
             suffix = "txt" if filter_name != "libvmaf" else "json"
 
             self.temp_files[filter_name] = os.path.join(
                 self.tmp_dir,
-                f"ffmpeg_quality_metrics_{filter_name}_{os.path.basename(self.ref)}_{os.path.basename(self.dist)}.{suffix}",
+                f"ffmpeg_quality_metrics_{filter_name}_{safe_ref}_{safe_dist}_{run_id}.{suffix}",
             )
             logger.debug(
                 f"Writing temporary {filter_name.upper()} information to: {self.temp_files[filter_name]}"
