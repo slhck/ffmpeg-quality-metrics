@@ -1,3 +1,16 @@
+## [3.14.0] - 2026-12-08
+
+### 🚀 Features
+
+- *(vmaf)* Add CUDA acceleration
+
+### 📚 Documentation
+
+- *(vmaf)* Document CUDA setup
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.14.0
 ## [3.13.1] - 2026-12-08
 
 ### 🐛 Bug Fixes
