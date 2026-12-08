@@ -255,7 +255,7 @@ VMAF options:
                                         which should ideally be applied at 10-bit precision for SDR
                                         content. (default: False)
   --vmaf-cuda                           Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg
-                                        with libvmaf_cuda and scale_npp, and VMAF as the sole metric.
+                                        with libvmaf_cuda and scale_cuda, and VMAF as the sole metric.
   --vmaf-features VMAF_FEATURES [VMAF_FEATURES ...]
                                         A list of feature to enable. Pass the names of the features
                                         and any optional params. See https://github.com/Netflix/vmaf
@@ -376,7 +376,7 @@ CUDA mode applies `--start-offset` and `--dist-delay` the same way as CPU mode. 
 
 CUDA mode requires the following.
 
-- An FFmpeg build with the `libvmaf_cuda` and `scale_npp` filters and the `cuda` hardware accelerator.
+- An FFmpeg build with the `libvmaf_cuda` and `scale_cuda` filters and the `cuda` hardware accelerator.
 - Two 8-bit inputs with the same resolution and a codec supported by the GPU's decoder.
 - `-m vmaf` as the sole metric. Use CPU VMAF for `--vmaf-10bit`.
 

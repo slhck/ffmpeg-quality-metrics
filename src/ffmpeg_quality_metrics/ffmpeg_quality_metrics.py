@@ -200,7 +200,7 @@ class FfmpegQualityMetrics:
             num_frames (int, optional): Number of frames to analyze from the input files. Defaults to None (all frames).
             start_offset (str, optional): Seek to this position before analyzing. Accepts timestamp (e.g., '00:00:10' or '10.5') or frame number with 'f:' prefix (e.g., 'f:100'). Defaults to None.
             ffmpeg_path (str, optional): Path to ffmpeg executable. Defaults to "ffmpeg".
-            vmaf_cuda (bool, optional): Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg with libvmaf_cuda and scale_npp. Defaults to False.
+            vmaf_cuda (bool, optional): Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg with libvmaf_cuda and scale_cuda. Defaults to False.
 
         Raises:
             FfmpegQualityMetricsError: A generic error
@@ -303,7 +303,7 @@ class FfmpegQualityMetrics:
     def _check_cuda_availability(self) -> None:
         missing = [
             f"{name} filter"
-            for name in ("libvmaf_cuda", "scale_npp")
+            for name in ("libvmaf_cuda", "scale_cuda")
             if name not in self._filter_names
         ]
         hwaccels, _ = run_command([self.ffmpeg_path, "-hwaccels"])
@@ -312,7 +312,7 @@ class FfmpegQualityMetrics:
         if missing:
             raise FfmpegQualityMetricsError(
                 f"FFmpeg lacks CUDA VMAF support. Missing: {', '.join(missing)}. "
-                "Use an FFmpeg build with CUDA, libnpp, and CUDA-enabled libvmaf."
+                "Use an FFmpeg build with CUDA filters and CUDA-enabled libvmaf."
             )
 
     @staticmethod
@@ -782,8 +782,8 @@ class FfmpegQualityMetrics:
         if self.vmaf_cuda:
             filter_chains.extend(
                 [
-                    "[refaligned]scale_npp=format=yuv420p[refpts]",
-                    "[distaligned]scale_npp=format=yuv420p[distpts]",
+                    "[refaligned]scale_cuda=format=yuv420p[refpts]",
+                    "[distaligned]scale_cuda=format=yuv420p[distpts]",
                 ]
             )
         else:

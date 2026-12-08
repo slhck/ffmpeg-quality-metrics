@@ -575,7 +575,7 @@ def test_cuda_aligns_inputs_before_vmaf(
 
     def report_cuda_build(cmd, **kwargs):
         outputs = {
-            "-filters": " .. libvmaf_cuda VV->V\n .. scale_npp V->V\n",
+            "-filters": " .. libvmaf_cuda VV->V\n .. scale_cuda V->V\n",
             "-hwaccels": "Hardware acceleration methods:\ncuda\n",
         }
         if cmd[0] == "ffmpeg" and cmd[1] in outputs:
@@ -614,8 +614,8 @@ def test_cuda_aligns_inputs_before_vmaf(
     assert filters[:4] == [
         f"[0:v]{ref_trim}trim=end_frame=3,settb=AVTB,setpts=PTS-STARTPTS[refaligned]",
         f"[1:v]{dist_trim}trim=end_frame=3,settb=AVTB,setpts=PTS-STARTPTS[distaligned]",
-        "[refaligned]scale_npp=format=yuv420p[refpts]",
-        "[distaligned]scale_npp=format=yuv420p[distpts]",
+        "[refaligned]scale_cuda=format=yuv420p[refpts]",
+        "[distaligned]scale_cuda=format=yuv420p[distpts]",
     ]
     assert filters[4].startswith("[distpts][refpts]libvmaf_cuda=")
     assert "shortest=1:repeatlast=0" in filters[4]
