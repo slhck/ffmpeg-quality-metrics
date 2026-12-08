@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from io import StringIO
@@ -12,6 +13,7 @@ import pytest
 
 from ffmpeg_quality_metrics import FfmpegQualityMetrics as ffqm
 from ffmpeg_quality_metrics import VmafOptions
+from ffmpeg_quality_metrics import ffmpeg_quality_metrics as metrics_module
 from ffmpeg_quality_metrics.ffmpeg_quality_metrics import FfmpegQualityMetricsError
 
 DIST = os.path.join(os.path.dirname(__file__), "dist-854x480.mkv")
@@ -563,3 +565,57 @@ def test_instances_use_distinct_temp_files():
     assert a.temp_files["ssim"] != b.temp_files["ssim"]
     assert a.temp_files["psnr"] != b.temp_files["psnr"]
     assert a.temp_files["libvmaf"] != b.temp_files["libvmaf"]
+
+
+@pytest.mark.parametrize("delay_sign", [-1, 0, 1])
+def test_cuda_aligns_inputs_before_vmaf(
+    monkeypatch, capsys, misaligned_clips, delay_sign
+):
+    run_command = metrics_module.run_command
+
+    def report_cuda_build(cmd, **kwargs):
+        outputs = {
+            "-filters": " .. libvmaf_cuda VV->V\n .. scale_cuda V->V\n",
+            "-hwaccels": "Hardware acceleration methods:\ncuda\n",
+        }
+        if cmd[0] == "ffmpeg" and cmd[1] in outputs:
+            return outputs[cmd[1]], ""
+        return run_command(cmd, **kwargs)
+
+    monkeypatch.setattr(metrics_module, "run_command", report_cuda_build)
+    ref, dist, delay = misaligned_clips
+    calculator = ffqm(
+        ref,
+        dist,
+        dist_delay=delay * delay_sign,
+        framerate=30,
+        start_offset="0.5",
+        num_frames=3,
+        dry_run=True,
+        vmaf_cuda=True,
+    )
+    assert calculator.calculate(["vmaf"]) == {}
+
+    command = shlex.split(capsys.readouterr().out)
+    for path in (ref, dist):
+        index = command.index(path)
+        assert command[index - 7 : index] == [
+            "-ss",
+            "0.5",
+            "-hwaccel",
+            "cuda",
+            "-hwaccel_output_format",
+            "cuda",
+            "-i",
+        ]
+    filters = command[command.index("-filter_complex") + 1].split(";")
+    ref_trim = f"trim=start={delay}," if delay_sign > 0 else ""
+    dist_trim = f"trim=start={delay}," if delay_sign < 0 else ""
+    assert filters[:4] == [
+        f"[0:v]{ref_trim}trim=end_frame=3,settb=AVTB,setpts=PTS-STARTPTS[refaligned]",
+        f"[1:v]{dist_trim}trim=end_frame=3,settb=AVTB,setpts=PTS-STARTPTS[distaligned]",
+        "[refaligned]scale_cuda=format=yuv420p[refpts]",
+        "[distaligned]scale_cuda=format=yuv420p[distpts]",
+    ]
+    assert filters[4].startswith("[distpts][refpts]libvmaf_cuda=")
+    assert "shortest=1:repeatlast=0" in filters[4]

@@ -173,7 +173,8 @@ usage: ffmpeg-quality-metrics [-h] [-n] [-v] [-p] [-k] [--tmp-dir TMP_DIR]
                               [--vmaf-model-path VMAF_MODEL_PATH]
                               [--vmaf-model-params VMAF_MODEL_PARAMS [VMAF_MODEL_PARAMS ...]]
                               [--vmaf-threads VMAF_THREADS] [--vmaf-subsample VMAF_SUBSAMPLE]
-                              [--vmaf-10bit] [--vmaf-features VMAF_FEATURES [VMAF_FEATURES ...]]
+                              [--vmaf-10bit] [--vmaf-cuda]
+                              [--vmaf-features VMAF_FEATURES [VMAF_FEATURES ...]]
                               dist ref
 
 ffmpeg-quality-metrics v3.11.4
@@ -253,6 +254,8 @@ VMAF options:
                                         is recommended for VMAF v1 models (vmaf_v1.0.16 and newer),
                                         which should ideally be applied at 10-bit precision for SDR
                                         content. (default: False)
+  --vmaf-cuda                           Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg
+                                        with libvmaf_cuda and scale_cuda, and VMAF as the sole metric.
   --vmaf-features VMAF_FEATURES [VMAF_FEATURES ...]
                                         A list of feature to enable. Pass the names of the features
                                         and any optional params. See https://github.com/Netflix/vmaf
@@ -360,6 +363,22 @@ ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path vmaf_v1.0.16_3
 # use a different path for models on your system
 ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path /usr/local/opt/libvmaf/share/model/vmaf_v0.6.1neg.json
 ```
+
+#### CUDA-Accelerated VMAF
+
+Use `--vmaf-cuda` to decode both inputs with NVDEC and compute VMAF on the GPU.
+
+```bash
+ffmpeg-quality-metrics dist.mp4 ref.mp4 -m vmaf --vmaf-cuda
+```
+
+CUDA mode applies `--start-offset` and `--dist-delay` the same way as CPU mode. It trims unmatched leading frames and resets both timestamps before comparison. `--num-frames` limits the number of frames after trimming. The decoded frames stay on the GPU throughout the comparison.
+
+CUDA mode requires the following.
+
+- An FFmpeg build with the `libvmaf_cuda` and `scale_cuda` filters and the `cuda` hardware accelerator.
+- Two 8-bit inputs with the same resolution and a codec supported by the GPU's decoder.
+- `-m vmaf` as the sole metric. Use CPU VMAF for `--vmaf-10bit`.
 
 #### Specifying VMAF Features
 

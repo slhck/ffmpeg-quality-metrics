@@ -226,6 +226,13 @@ def main() -> None:
     )
 
     vmaf_opts.add_argument(
+        "--vmaf-cuda",
+        action="store_true",
+        help="Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg with "
+        "libvmaf_cuda and scale_cuda, and VMAF as the sole metric.",
+    )
+
+    vmaf_opts.add_argument(
         "--vmaf-features",
         type=str,
         nargs="+",
@@ -256,6 +263,7 @@ def main() -> None:
             num_frames=cli_args.num_frames,
             start_offset=cli_args.start_offset,
             ffmpeg_path=cli_args.ffmpeg_path,
+            vmaf_cuda=cli_args.vmaf_cuda,
         )
 
         metrics = cli_args.metrics

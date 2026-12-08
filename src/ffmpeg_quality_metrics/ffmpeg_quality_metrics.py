@@ -181,6 +181,7 @@ class FfmpegQualityMetrics:
         num_frames: Union[int, None] = None,
         start_offset: Union[str, None] = None,
         ffmpeg_path: str = "ffmpeg",
+        vmaf_cuda: bool = False,
     ):
         """Instantiate a new FfmpegQualityMetrics
 
@@ -199,6 +200,7 @@ class FfmpegQualityMetrics:
             num_frames (int, optional): Number of frames to analyze from the input files. Defaults to None (all frames).
             start_offset (str, optional): Seek to this position before analyzing. Accepts timestamp (e.g., '00:00:10' or '10.5') or frame number with 'f:' prefix (e.g., 'f:100'). Defaults to None.
             ffmpeg_path (str, optional): Path to ffmpeg executable. Defaults to "ffmpeg".
+            vmaf_cuda (bool, optional): Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg with libvmaf_cuda and scale_cuda. Defaults to False.
 
         Raises:
             FfmpegQualityMetricsError: A generic error
@@ -217,6 +219,7 @@ class FfmpegQualityMetrics:
         self.num_frames = int(num_frames) if num_frames is not None else None
         self.start_offset = str(start_offset) if start_offset is not None else None
         self.ffmpeg_path = ffmpeg_path
+        self.vmaf_cuda = bool(vmaf_cuda)
 
         if not os.path.isfile(self.ref):
             raise FfmpegQualityMetricsError(f"Reference file not found: {self.ref}")
@@ -288,21 +291,29 @@ class FfmpegQualityMetrics:
                 f"Could not run ffmpeg at '{self.ffmpeg_path}': {e.strerror}. "
                 "Check the path to ffmpeg (--ffmpeg-path)."
             ) from e
-        filter_list = []
-        for line in stdout.split("\n"):
-            line = line.strip()
-            if line == "":
-                continue
-            cols = line.split(" ")
-            if len(cols) > 1:
-                filter_name = cols[1]
-                filter_list.append(filter_name)
-
-        for key in FfmpegQualityMetrics.POSSIBLE_FILTERS:
-            if key in filter_list:
-                self.available_filters.append(key)
+        self._filter_names = {
+            parts[1] for line in stdout.splitlines() if len(parts := line.split()) > 1
+        }
+        self.available_filters = [
+            name for name in self.POSSIBLE_FILTERS if name in self._filter_names
+        ]
 
         logger.debug(f"Available filters: {self.available_filters}")
+
+    def _check_cuda_availability(self) -> None:
+        missing = [
+            f"{name} filter"
+            for name in ("libvmaf_cuda", "scale_cuda")
+            if name not in self._filter_names
+        ]
+        hwaccels, _ = run_command([self.ffmpeg_path, "-hwaccels"])
+        if "cuda" not in hwaccels.split():
+            missing.append("cuda hwaccel")
+        if missing:
+            raise FfmpegQualityMetricsError(
+                f"FFmpeg lacks CUDA VMAF support. Missing: {', '.join(missing)}. "
+                "Use an FFmpeg build with CUDA filters and CUDA-enabled libvmaf."
+            )
 
     @staticmethod
     def get_framerate(input_file: str, ffmpeg_path: str = "ffmpeg") -> float:
@@ -481,7 +492,8 @@ class FfmpegQualityMetrics:
         automatically before the first calculation.
 
         Raises:
-            FfmpegQualityMetricsError: If an input cannot be read or has no video stream
+            FfmpegQualityMetricsError: If an input cannot be read, has no video stream,
+                or the resolutions differ in CUDA mode
 
         Returns:
             Tuple[InputInfo, InputInfo] or None: The properties of the reference and distorted file,
@@ -508,11 +520,16 @@ class FfmpegQualityMetrics:
 
     def _check_resolution(self, ref_info: InputInfo, dist_info: InputInfo) -> None:
         """
-        Warn if the resolutions differ.
+        Warn about scaling for CPU metrics and require matching resolutions for CUDA VMAF.
         """
         ref_res = f"{ref_info['width']}x{ref_info['height']}"
         dist_res = f"{dist_info['width']}x{dist_info['height']}"
         if ref_res != dist_res:
+            if self.vmaf_cuda:
+                raise FfmpegQualityMetricsError(
+                    "CUDA VMAF requires inputs with the same resolution. "
+                    f"The distorted input is {dist_res} and the reference is {ref_res}."
+                )
             logger.warning(
                 f"Resolutions differ: distorted {dist_res}, reference {ref_res}. "
                 f"The distorted video will be scaled to {ref_res} "
@@ -639,7 +656,8 @@ class FfmpegQualityMetrics:
                 f":{framesync_opts}"
             )
         elif filter_name == "libvmaf":
-            return f"libvmaf='{self._get_libvmaf_filter_opts()}'"
+            vmaf_filter = "libvmaf_cuda" if self.vmaf_cuda else filter_name
+            return f"{vmaf_filter}='{self._get_libvmaf_filter_opts()}'"
         elif filter_name == "vif":
             return f"vif={framesync_opts},metadata=mode=print"
         elif filter_name == "msad":
@@ -700,15 +718,25 @@ class FfmpegQualityMetrics:
         if not metrics:
             raise FfmpegQualityMetricsError("No metrics specified!")
 
-        # check available metrics
-        for metric_name in metrics:
-            filter_name = self.METRIC_TO_FILTER_MAP.get(metric_name, None)
-            if filter_name not in self.POSSIBLE_FILTERS:
-                raise FfmpegQualityMetricsError(f"No such metric '{metric_name}'")
-            if filter_name not in self.available_filters:
+        if self.vmaf_cuda:
+            if list(metrics) != ["vmaf"]:
                 raise FfmpegQualityMetricsError(
-                    f"Your ffmpeg version does not have the filter '{filter_name}'"
+                    "CUDA VMAF requires VMAF as the sole metric. Use -m vmaf."
                 )
+            if vmaf_options and vmaf_options.get("ten_bit"):
+                raise FfmpegQualityMetricsError(
+                    "--vmaf-10bit requires CPU VMAF. CUDA VMAF uses 8-bit inputs."
+                )
+            self._check_cuda_availability()
+        else:
+            for metric_name in metrics:
+                filter_name = self.METRIC_TO_FILTER_MAP.get(metric_name, None)
+                if filter_name not in self.POSSIBLE_FILTERS:
+                    raise FfmpegQualityMetricsError(f"No such metric '{metric_name}'")
+                if filter_name not in self.available_filters:
+                    raise FfmpegQualityMetricsError(
+                        f"Your ffmpeg version does not have the filter '{filter_name}'"
+                    )
 
         # probe the inputs once, before running ffmpeg
         if not self._inputs_checked:
@@ -717,7 +745,8 @@ class FfmpegQualityMetrics:
 
         # set VMAF options specifically
         if "vmaf" in metrics:
-            self._check_libvmaf_availability()
+            if not self.vmaf_cuda:
+                self._check_libvmaf_availability()
             self.vmaf_options = self.DEFAULT_VMAF_OPTIONS.copy()
             # override with user-supplied options
             if vmaf_options:
@@ -726,13 +755,13 @@ class FfmpegQualityMetrics:
                         self.vmaf_options[key] = value  # type: ignore
             self._set_vmaf_model_path(self.vmaf_options["model_path"])
 
-        # ffmpeg 7.1 or higher: scale2ref filter is deprecated
-        # input 0: ref, input 1: dist --> swapped for scale filter
-
-        # Apply select filter if num_frames is specified
-        select_filter = ""
+        frame_limit = ""
         if self.num_frames is not None:
-            select_filter = f"select='lt(n\\,{self.num_frames})',"
+            # trim can limit the aligned inputs while they are still CUDA frames.
+            if self.vmaf_cuda:
+                frame_limit = f"trim=end_frame={max(0, self.num_frames)},"
+            else:
+                frame_limit = f"select='lt(n\\,{self.num_frames})',"
 
         # Apply dist_delay by trimming the leading, unmatched portion of one
         # stream so the two streams are temporally aligned before comparison.
@@ -745,18 +774,26 @@ class FfmpegQualityMetrics:
         ref_trim = f"trim=start={self.dist_delay}," if self.dist_delay > 0 else ""
         dist_trim = f"trim=start={abs(self.dist_delay)}," if self.dist_delay < 0 else ""
 
-        # Align both streams before the reference is split between the scale
-        # filter and the metric filter. Feeding the untrimmed reference directly
-        # to scale while separately trimming it for the metric makes ffmpeg
-        # buffer the entire skipped lead-in on large positive delays. Real
-        # captures can start tens of seconds into a source, which previously
-        # grew memory into gigabytes and could be OOM-killed.
+        # Normalize the time base and timestamps after trimming both inputs.
         filter_chains = [
-            f"[0]{ref_trim}{select_filter}settb=AVTB,setpts=PTS-STARTPTS[refaligned]",
-            "[refaligned]split=2[refscale][refpts]",
-            f"[1]{dist_trim}{select_filter}settb=AVTB,setpts=PTS-STARTPTS[distaligned]",
-            f"[distaligned][refscale]scale=rw:rh:flags={self.scaling_algorithm}[distpts]",
+            f"[0:v]{ref_trim}{frame_limit}settb=AVTB,setpts=PTS-STARTPTS[refaligned]",
+            f"[1:v]{dist_trim}{frame_limit}settb=AVTB,setpts=PTS-STARTPTS[distaligned]",
         ]
+        if self.vmaf_cuda:
+            filter_chains.extend(
+                [
+                    "[refaligned]scale_cuda=format=yuv420p[refpts]",
+                    "[distaligned]scale_cuda=format=yuv420p[distpts]",
+                ]
+            )
+        else:
+            # Use the trimmed reference for scaling to avoid buffering the skipped lead-in.
+            filter_chains.extend(
+                [
+                    "[refaligned]split=2[refscale][refpts]",
+                    f"[distaligned][refscale]scale=rw:rh:flags={self.scaling_algorithm}[distpts]",
+                ]
+            )
 
         # generate split filters depending on the number of models
         n_splits = len(metrics)
@@ -1026,6 +1063,12 @@ class FfmpegQualityMetrics:
             str(self.threads),
         ]
 
+        hwaccel_opts = (
+            ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+            if self.vmaf_cuda
+            else []
+        )
+
         # Add -ss before reference input if start_offset is specified
         if start_offset_timestamp is not None:
             cmd.extend(["-ss", start_offset_timestamp])
@@ -1038,7 +1081,7 @@ class FfmpegQualityMetrics:
         # Note: dist_delay is applied via a trim filter in the filter graph (see
         # calculate), not via -itsoffset. A PTS shift here would be cancelled by
         # the setpts=PTS-STARTPTS reset and would not align the streams.
-        cmd.extend(["-i", self.ref])
+        cmd.extend([*hwaccel_opts, "-i", self.ref])
 
         # Add -ss before distorted input if start_offset is specified
         if start_offset_timestamp is not None:
@@ -1050,6 +1093,7 @@ class FfmpegQualityMetrics:
 
         cmd.extend(
             [
+                *hwaccel_opts,
                 "-i",
                 self.dist,
                 "-filter_complex",
