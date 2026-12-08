@@ -3,6 +3,7 @@
 import csv
 import json
 import os
+import shutil
 import subprocess
 from io import StringIO
 from typing import cast
@@ -543,11 +544,10 @@ def misaligned_clips(tmp_path_factory):
 
 
 def test_special_characters_in_input_filenames(tmp_path):
-    """Input filenames containing quotes or colons must not break ffmpeg filtergraph parsing."""
-    import shutil
-
-    ref = tmp_path / "ref_12:30's.mkv"
-    dist = tmp_path / "dist_12:30's.mkv"
+    """Input filenames can contain FFmpeg filtergraph metacharacters."""
+    timestamp = "12,30" if os.name == "nt" else "12:30"
+    ref = tmp_path / f"ref_{timestamp}'s.mkv"
+    dist = tmp_path / f"dist_{timestamp}'s.mkv"
     shutil.copy(REF, ref)
     shutil.copy(DIST, dist)
 

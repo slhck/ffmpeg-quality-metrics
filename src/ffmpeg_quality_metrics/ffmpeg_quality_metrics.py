@@ -254,7 +254,7 @@ class FfmpegQualityMetrics:
             os.makedirs(self.tmp_dir)
         self.temp_files: Dict[FilterName, str] = {}
 
-        run_id = uuid.uuid4().hex[:8]
+        run_id = uuid.uuid4().hex
         safe_ref = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(self.ref))[:64]
         safe_dist = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(self.dist))[:64]
 
