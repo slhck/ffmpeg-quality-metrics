@@ -20,7 +20,7 @@ Currently supports:
 - ✅ SSIM
 - ✅ VIF
 - ✅ MSAD
-- ✅ VMAF
+- ✅ VMAF, including [CUDA acceleration](#cuda-accelerated-vmaf)
 
 It will output:
 
@@ -372,13 +372,11 @@ Use `--vmaf-cuda` to decode both inputs with NVDEC and compute VMAF on the GPU.
 ffmpeg-quality-metrics dist.mp4 ref.mp4 -m vmaf --vmaf-cuda
 ```
 
-CUDA mode applies `--start-offset` and `--dist-delay` the same way as CPU mode. It trims unmatched leading frames and resets both timestamps before comparison. `--num-frames` limits the number of frames after trimming. The decoded frames stay on the GPU throughout the comparison.
+Use an NVIDIA GPU and an FFmpeg build with the `libvmaf_cuda` and `scale_cuda` filters and the `cuda` hardware accelerator. Check the build with `ffmpeg -filters` and `ffmpeg -hwaccels`. If you installed a separate CUDA-enabled build, select it with `--ffmpeg-path`. The prebuilt Docker image ships an FFmpeg build for CPU VMAF.
 
-CUDA mode requires the following.
+Use 8-bit inputs of the same resolution that the GPU can decode, and select VMAF as the sole metric with `-m vmaf`. Use CPU VMAF for `--vmaf-10bit`.
 
-- An FFmpeg build with the `libvmaf_cuda` and `scale_cuda` filters and the `cuda` hardware accelerator.
-- Two 8-bit inputs with the same resolution and a codec supported by the GPU's decoder.
-- `-m vmaf` as the sole metric. Use CPU VMAF for `--vmaf-10bit`.
+The decoded frames stay on the GPU. Use `--start-offset` to seek both inputs and `--dist-delay` to trim the unmatched lead-in. CUDA mode compares the overlapping frames and applies `--num-frames` after trimming. The VMAF submetrics in the output depend on the backend, model, and libvmaf version.
 
 #### Specifying VMAF Features
 
