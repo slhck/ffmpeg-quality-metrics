@@ -1,3 +1,13 @@
+## [3.13.1] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- *(ci)* Avoid workflow edits in FFmpeg updates
+- *(metrics)* Sanitize temp log names (#98)
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.13.1
 ## [3.13.0] - 2026-10-14
 
 ### 🚀 Features
