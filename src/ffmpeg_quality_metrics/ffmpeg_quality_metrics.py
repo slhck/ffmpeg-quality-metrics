@@ -9,7 +9,9 @@ import math
 import os
 import re
 import tempfile
+import uuid
 import csv
+from fractions import Fraction
 from typing import Dict, List, Literal, Tuple, TypedDict, Union, cast
 from os import devnull as NUL
 
@@ -19,6 +21,7 @@ from statistics import median, pstdev, mean
 
 from .utils import (
     ffmpeg_is_from_brew,
+    get_ffprobe_path,
     has_brew,
     quoted_cmd,
     run_command,
@@ -51,6 +54,12 @@ class VmafOptions(TypedDict):
     Each entry must be a string beginning with name=feature_name, and additional parameters can be specified as
     key=value, separated by colons.
     """
+    ten_bit: bool
+    """
+    Convert both inputs to 10 bit (yuv420p10le) before calculating VMAF.
+    Recommended for VMAF v1 models, which should ideally be applied at 10-bit precision for SDR content.
+    Defaults to False.
+    """
 
 
 MetricName = Literal["psnr", "ssim", "vmaf", "vif", "msad"]
@@ -70,6 +79,25 @@ GlobalStats = Dict[MetricName, Dict[str, GlobalStatsData]]
 
 MetricData = Dict[MetricName, SingleMetricData]
 """A dict of per-frame metric values for all metrics."""
+
+
+class InputInfo(TypedDict):
+    """
+    Properties of the first video stream of an input file, as reported by ffprobe.
+    """
+
+    path: str
+    """Path to the input file."""
+    width: int
+    """Width in pixels."""
+    height: int
+    """Height in pixels."""
+    framerate: Union[float, None]
+    """Frame rate in frames per second, or None if unknown."""
+    duration: Union[float, None]
+    """Duration in seconds, or None if unknown."""
+    nb_frames: Union[int, None]
+    """Number of frames from the container metadata, or None if unknown."""
 
 
 # =====================================================================================================================
@@ -112,6 +140,7 @@ class FfmpegQualityMetrics:
         "n_threads": DEFAULT_VMAF_THREADS,
         "n_subsample": DEFAULT_VMAF_SUBSAMPLE,
         "features": [],
+        "ten_bit": False,
     }
     POSSIBLE_FILTERS: List[FilterName] = [
         "libvmaf",
@@ -127,6 +156,14 @@ class FfmpegQualityMetrics:
         "vif": "vif",
         "msad": "msad",
     }
+    SUMMARY_SUBMETRICS: Dict[MetricName, List[str]] = {
+        "psnr": ["psnr_avg"],
+        "ssim": ["ssim_avg"],
+        "vmaf": ["vmaf"],
+        "vif": ["scale_0", "scale_1", "scale_2", "scale_3"],
+        "msad": ["msad_avg"],
+    }
+    """Main submetrics of each metric, shown in the summary from `get_summary()`."""
 
     def __init__(
         self,
@@ -153,7 +190,7 @@ class FfmpegQualityMetrics:
             dist (str): distorted file
             scaling_algorithm (str, optional): A scaling algorithm. Must be one of the following: ["fast_bilinear", "bilinear", "bicubic", "experimental", "neighbor", "area", "bicublin", "gauss", "sinc", "lanczos", "spline"]. Defaults to "bicubic"
             framerate (float, optional): Force a frame rate. Defaults to None.
-            dist_delay (float): Delay the distorted file against the reference by this amount of seconds. Defaults to 0.
+            dist_delay (float): Temporally align the distorted file against the reference by this many seconds, by trimming the leading unmatched frames of one stream before comparison. A positive value means the distorted stream starts this many seconds after the reference (the reference's leading frames are trimmed); a negative value means the distorted stream leads (its leading frames are trimmed). Defaults to 0.
             dry_run (bool, optional): Don't run anything, just print commands. Defaults to False.
             verbose (bool, optional): Show more output. Defaults to False.
             threads (int, optional): Number of ffmpeg threads. Defaults to 0 (auto).
@@ -163,7 +200,7 @@ class FfmpegQualityMetrics:
             num_frames (int, optional): Number of frames to analyze from the input files. Defaults to None (all frames).
             start_offset (str, optional): Seek to this position before analyzing. Accepts timestamp (e.g., '00:00:10' or '10.5') or frame number with 'f:' prefix (e.g., 'f:100'). Defaults to None.
             ffmpeg_path (str, optional): Path to ffmpeg executable. Defaults to "ffmpeg".
-            vmaf_cuda (bool, optional): Use CUDA-accelerated VMAF (libvmaf_cuda) with NVDEC decoding. Requires an ffmpeg build with CUDA support, libvmaf_cuda, and scale_npp. When enabled, 'vmaf' must be the only metric. Defaults to False.
+            vmaf_cuda (bool, optional): Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg with libvmaf_cuda and scale_npp. Defaults to False.
 
         Raises:
             FfmpegQualityMetricsError: A generic error
@@ -211,17 +248,25 @@ class FfmpegQualityMetrics:
 
         self.global_stats: GlobalStats = {}
 
+        self.input_info: Union[Tuple[InputInfo, InputInfo], None] = None
+        """Properties of the reference and distorted file, set by `check_inputs()`."""
+        self._inputs_checked = False
+
         if not os.path.isdir(self.tmp_dir):
             logger.debug(f"Creating temporary directory: {self.tmp_dir}")
             os.makedirs(self.tmp_dir)
         self.temp_files: Dict[FilterName, str] = {}
+
+        run_id = uuid.uuid4().hex
+        safe_ref = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(self.ref))[:64]
+        safe_dist = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(self.dist))[:64]
 
         for filter_name in self.POSSIBLE_FILTERS:
             suffix = "txt" if filter_name != "libvmaf" else "json"
 
             self.temp_files[filter_name] = os.path.join(
                 self.tmp_dir,
-                f"ffmpeg_quality_metrics_{filter_name}_{os.path.basename(self.ref)}_{os.path.basename(self.dist)}.{suffix}",
+                f"ffmpeg_quality_metrics_{filter_name}_{safe_ref}_{safe_dist}_{run_id}.{suffix}",
             )
             logger.debug(
                 f"Writing temporary {filter_name.upper()} information to: {self.temp_files[filter_name]}"
@@ -239,55 +284,46 @@ class FfmpegQualityMetrics:
         Check which filters are available
         """
         cmd = [self.ffmpeg_path, "-filters"]
-        stdout, _ = run_command(cmd)
-        self._all_filter_names: List[str] = []
-        for line in stdout.split("\n"):
-            line = line.strip()
-            if line == "":
-                continue
-            cols = line.split(" ")
-            if len(cols) > 1:
-                filter_name = cols[1]
-                self._all_filter_names.append(filter_name)
-
-        for key in FfmpegQualityMetrics.POSSIBLE_FILTERS:
-            if key in self._all_filter_names:
-                self.available_filters.append(key)
+        try:
+            stdout, _ = run_command(cmd)
+        except OSError as e:
+            raise FfmpegQualityMetricsError(
+                f"Could not run ffmpeg at '{self.ffmpeg_path}': {e.strerror}. "
+                "Check the path to ffmpeg (--ffmpeg-path)."
+            ) from e
+        self._filter_names = {
+            parts[1] for line in stdout.splitlines() if len(parts := line.split()) > 1
+        }
+        self.available_filters = [
+            name for name in self.POSSIBLE_FILTERS if name in self._filter_names
+        ]
 
         logger.debug(f"Available filters: {self.available_filters}")
 
     def _check_cuda_availability(self) -> None:
-        """
-        Verify that this ffmpeg build supports CUDA-accelerated VMAF.
-        Checks for the libvmaf_cuda and scale_npp filters, plus the cuda hwaccel.
-
-        Raises:
-            FfmpegQualityMetricsError: if any required component is missing
-        """
-        missing: List[str] = []
-        if "libvmaf_cuda" not in self._all_filter_names:
-            missing.append("libvmaf_cuda filter")
-        if "scale_npp" not in self._all_filter_names:
-            missing.append("scale_npp filter")
-
-        hwaccels_stdout, _ = run_command([self.ffmpeg_path, "-hwaccels"])
-        hwaccels = {
-            line.strip() for line in hwaccels_stdout.splitlines() if line.strip()
-        }
-        if "cuda" not in hwaccels:
+        missing = [
+            f"{name} filter"
+            for name in ("libvmaf_cuda", "scale_npp")
+            if name not in self._filter_names
+        ]
+        hwaccels, _ = run_command([self.ffmpeg_path, "-hwaccels"])
+        if "cuda" not in hwaccels.split():
             missing.append("cuda hwaccel")
-
         if missing:
             raise FfmpegQualityMetricsError(
-                "Your ffmpeg build does not support CUDA-accelerated VMAF. "
-                f"Missing: {', '.join(missing)}. "
-                "Rebuild ffmpeg with --enable-cuda-nvcc --enable-libnpp --enable-libvmaf "
-                "(and ensure libvmaf is built with CUDA support)."
+                f"FFmpeg lacks CUDA VMAF support. Missing: {', '.join(missing)}. "
+                "Use an FFmpeg build with CUDA, libnpp, and CUDA-enabled libvmaf."
             )
 
     @staticmethod
     def get_framerate(input_file: str, ffmpeg_path: str = "ffmpeg") -> float:
         """Parse the FPS from the input file.
+
+        First parse it from the ffmpeg banner ("<n> fps"). Some container/codec
+        combinations (e.g. FFV1 in a .nut) do not print an fps token in the
+        banner (only "tbr"/"tbn"), so fall back to querying ffprobe for the
+        exact rational frame rate. ffprobe ships with ffmpeg, so this adds no
+        new dependency.
 
         Args:
             input_file (str): Input file path
@@ -310,6 +346,41 @@ class FfmpegQualityMetrics:
         except Exception:
             pass
 
+        # Fallback: the ffmpeg banner did not contain an "<n> fps" token (this
+        # happens for some container/codec combinations, e.g. FFV1 in .nut,
+        # which only report "tbr"/"tbn"). Query ffprobe for the exact rational
+        # frame rate instead of failing. Prefer r_frame_rate, then
+        # avg_frame_rate; skip missing/"0/0" values.
+        ffprobe_path = get_ffprobe_path(ffmpeg_path)
+        for field in ("r_frame_rate", "avg_frame_rate"):
+            try:
+                stdout, _ = run_command(
+                    [
+                        ffprobe_path,
+                        "-loglevel",
+                        "error",
+                        "-select_streams",
+                        "v:0",
+                        "-show_entries",
+                        f"stream={field}",
+                        "-of",
+                        "csv=p=0",
+                        input_file,
+                    ],
+                    allow_error=True,
+                )
+            except Exception:
+                continue
+            value = stdout.strip().splitlines()[0].strip() if stdout.strip() else ""
+            if not value or value == "0/0":
+                continue
+            try:
+                frac = Fraction(value)
+            except (ValueError, ZeroDivisionError):
+                continue
+            if frac > 0:
+                return float(frac)
+
         raise FfmpegQualityMetricsError(f"could not parse FPS from file {input_file}!")
 
     def _get_framerates(self) -> Tuple[float, float]:
@@ -322,13 +393,228 @@ class FfmpegQualityMetrics:
         ref_framerate = FfmpegQualityMetrics.get_framerate(self.ref, self.ffmpeg_path)
         dist_framerate = FfmpegQualityMetrics.get_framerate(self.dist, self.ffmpeg_path)
 
-        if ref_framerate != dist_framerate:
+        # check_inputs() already warns about differing frame rates
+        if ref_framerate != dist_framerate and self.input_info is None:
             logger.warning(
                 f"ref, dist framerates differ: {ref_framerate}, {dist_framerate}. "
                 "This may result in inaccurate quality metrics. Force an input framerate via the -r option."
             )
 
         return ref_framerate, dist_framerate
+
+    @staticmethod
+    def probe_input(input_file: str, ffmpeg_path: str = "ffmpeg") -> InputInfo:
+        """Read the properties of the first video stream of a file with ffprobe.
+
+        ffprobe is expected next to the ffmpeg executable, or in the PATH.
+
+        Args:
+            input_file (str): Input file path
+            ffmpeg_path (str, optional): Path to ffmpeg executable. Defaults to "ffmpeg".
+
+        Raises:
+            FfmpegQualityMetricsError: If the file does not exist, cannot be read, or has no video stream
+            FileNotFoundError: If ffprobe cannot be found
+
+        Returns:
+            InputInfo: The video stream properties
+        """
+        if not os.path.isfile(input_file):
+            raise FfmpegQualityMetricsError(f"File not found: {input_file}")
+
+        cmd = [
+            get_ffprobe_path(ffmpeg_path),
+            "-loglevel",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height,r_frame_rate,avg_frame_rate,duration,nb_frames"
+            ":format=duration",
+            "-of",
+            "json",
+            input_file,
+        ]
+        try:
+            stdout, _ = run_command(cmd)
+            probe_data = json.loads(stdout)
+        except (RuntimeError, ValueError) as e:
+            # the last line of ffprobe's error output names the problem
+            detail = str(e).strip().splitlines()[-1] if str(e).strip() else ""
+            raise FfmpegQualityMetricsError(
+                f"Could not read file {input_file} with ffprobe: {detail}"
+            ) from e
+
+        streams = probe_data.get("streams") or []
+        if not streams:
+            raise FfmpegQualityMetricsError(f"No video stream found in {input_file}")
+        stream = streams[0]
+
+        framerate = None
+        for field in ("r_frame_rate", "avg_frame_rate"):
+            try:
+                frac = Fraction(stream.get(field, ""))
+            except (ValueError, ZeroDivisionError):
+                continue
+            if frac > 0:
+                framerate = float(frac)
+                break
+
+        duration = None
+        for value in (
+            stream.get("duration"),
+            probe_data.get("format", {}).get("duration"),
+        ):
+            try:
+                duration = float(value)
+                break
+            except (TypeError, ValueError):
+                continue
+
+        try:
+            nb_frames = int(stream["nb_frames"])
+        except (KeyError, TypeError, ValueError):
+            nb_frames = None
+
+        return {
+            "path": input_file,
+            "width": int(stream.get("width", 0)),
+            "height": int(stream.get("height", 0)),
+            "framerate": framerate,
+            "duration": duration,
+            "nb_frames": nb_frames,
+        }
+
+    def check_inputs(self) -> Union[Tuple[InputInfo, InputInfo], None]:
+        """Probe both input files and log a warning for each property that differs.
+
+        Compares resolution, frame rate, and duration (or frame count). This is run
+        automatically before the first calculation.
+
+        Raises:
+            FfmpegQualityMetricsError: If an input cannot be read, has no video stream,
+                or the resolutions differ in CUDA mode
+
+        Returns:
+            Tuple[InputInfo, InputInfo] or None: The properties of the reference and distorted file,
+                or None if ffprobe is not available
+        """
+        try:
+            ref_info = FfmpegQualityMetrics.probe_input(self.ref, self.ffmpeg_path)
+            dist_info = FfmpegQualityMetrics.probe_input(self.dist, self.ffmpeg_path)
+        except FileNotFoundError:
+            logger.warning(
+                f"ffprobe not found at {get_ffprobe_path(self.ffmpeg_path)}, skipping input checks"
+            )
+            return None
+
+        logger.debug(f"Reference input: {ref_info}")
+        logger.debug(f"Distorted input: {dist_info}")
+
+        self._check_resolution(ref_info, dist_info)
+        self._check_framerate(ref_info, dist_info)
+        self._check_duration(ref_info, dist_info)
+
+        self.input_info = (ref_info, dist_info)
+        return self.input_info
+
+    def _check_resolution(self, ref_info: InputInfo, dist_info: InputInfo) -> None:
+        """
+        Warn about scaling for CPU metrics and require matching resolutions for CUDA VMAF.
+        """
+        ref_res = f"{ref_info['width']}x{ref_info['height']}"
+        dist_res = f"{dist_info['width']}x{dist_info['height']}"
+        if ref_res != dist_res:
+            if self.vmaf_cuda:
+                raise FfmpegQualityMetricsError(
+                    "CUDA VMAF requires inputs with the same resolution. "
+                    f"The distorted input is {dist_res} and the reference is {ref_res}."
+                )
+            logger.warning(
+                f"Resolutions differ: distorted {dist_res}, reference {ref_res}. "
+                f"The distorted video will be scaled to {ref_res} "
+                f"({self.scaling_algorithm}) before comparison, "
+                "which affects the metric values."
+            )
+
+    def _check_framerate(self, ref_info: InputInfo, dist_info: InputInfo) -> None:
+        """
+        Warn if the frame rates differ and no frame rate is forced.
+        """
+        ref_fps = ref_info["framerate"]
+        dist_fps = dist_info["framerate"]
+        if ref_fps is None or dist_fps is None or self.framerate is not None:
+            return
+        if not math.isclose(ref_fps, dist_fps, abs_tol=1e-3):
+            logger.warning(
+                f"Frame rates differ: distorted {dist_fps:g} fps, reference {ref_fps:g} fps. "
+                "Frames will not line up in time, so the metrics will be inaccurate. "
+                "Convert both inputs to the same frame rate, or force one with the -r option."
+            )
+
+    def _check_duration(self, ref_info: InputInfo, dist_info: InputInfo) -> None:
+        """
+        Warn if the inputs differ in length, after applying dist_delay.
+        Skipped if num_frames is set.
+        """
+        if self.num_frames is not None:
+            return
+
+        ref_frames = ref_info["nb_frames"]
+        dist_frames = dist_info["nb_frames"]
+        ref_fps = ref_info["framerate"]
+        dist_fps = dist_info["framerate"]
+        # frame counts are only comparable if frames are paired one by one
+        same_framerate = self.framerate is not None or (
+            ref_fps is not None
+            and dist_fps is not None
+            and math.isclose(ref_fps, dist_fps, abs_tol=1e-3)
+        )
+        if (
+            self.dist_delay == 0
+            and same_framerate
+            and ref_frames is not None
+            and dist_frames is not None
+        ):
+            if ref_frames != dist_frames:
+                longer = "reference" if ref_frames > dist_frames else "distorted"
+                logger.warning(
+                    f"Frame counts differ: distorted {dist_frames}, reference {ref_frames}. "
+                    f"Only the first {min(ref_frames, dist_frames)} frames are compared; "
+                    f"the remaining frames of the {longer} video are ignored."
+                )
+            return
+
+        ref_duration = ref_info["duration"]
+        dist_duration = dist_info["duration"]
+        if ref_duration is None or dist_duration is None:
+            return
+
+        # dist_delay trims the start of one of the inputs
+        ref_duration = max(ref_duration - max(self.dist_delay, 0), 0)
+        dist_duration = max(dist_duration - max(-self.dist_delay, 0), 0)
+
+        # tolerate a difference of one frame
+        known_fps = [
+            fps
+            for fps in (self.framerate, ref_info["framerate"], dist_info["framerate"])
+            if fps
+        ]
+        tolerance = 1 / min(known_fps) if known_fps else 0.05
+
+        if abs(ref_duration - dist_duration) > tolerance + 1e-6:
+            longer = "reference" if ref_duration > dist_duration else "distorted"
+            delay_note = (
+                f" (after trimming {abs(self.dist_delay):g} s for the distortion delay)"
+                if self.dist_delay != 0
+                else ""
+            )
+            logger.warning(
+                f"Durations differ{delay_note}: distorted {dist_duration:.3f} s, "
+                f"reference {ref_duration:.3f} s. "
+                f"Only the first {min(ref_duration, dist_duration):.3f} s are compared; "
+                f"the rest of the {longer} video is ignored."
+            )
 
     def _parse_start_offset(self, framerate: float) -> Union[str, None]:
         """
@@ -362,20 +648,54 @@ class FfmpegQualityMetrics:
         Returns:
             str: Specific ffmpeg filter options for a chosen metric filter.
         """
+        framesync_opts = "shortest=1:repeatlast=0"
+
         if filter_name in ["ssim", "psnr"]:
-            return f"{filter_name}='{win_path_check(self.temp_files[filter_name])}'"
+            return (
+                f"{filter_name}='{win_path_check(self.temp_files[filter_name])}'"
+                f":{framesync_opts}"
+            )
         elif filter_name == "libvmaf":
-            return f"libvmaf='{self._get_libvmaf_filter_opts()}'"
+            vmaf_filter = "libvmaf_cuda" if self.vmaf_cuda else filter_name
+            return f"{vmaf_filter}='{self._get_libvmaf_filter_opts()}'"
         elif filter_name == "vif":
-            return "vif,metadata=mode=print"
+            return f"vif={framesync_opts},metadata=mode=print"
         elif filter_name == "msad":
-            return "msad,metadata=mode=print"
+            return f"msad={framesync_opts},metadata=mode=print"
         else:
             raise FfmpegQualityMetricsError(f"Unknown filter {filter_name}!")
 
+    def _get_metric_filter_chains(
+        self, metric_name: MetricName, dist_label: str, ref_label: str
+    ) -> List[str]:
+        """
+        Build the filter chain(s) for a single metric, reading from the given
+        distorted and reference filter graph labels.
+
+        Returns:
+            List[str]: One or more filter chains
+        """
+        chains: List[str] = []
+
+        # convert both inputs to 10 bit if requested, as recommended for VMAF v1 models
+        if metric_name == "vmaf" and self.vmaf_options["ten_bit"]:
+            chains.extend(
+                [
+                    f"[{dist_label}]format=yuv420p10le[{dist_label}10b]",
+                    f"[{ref_label}]format=yuv420p10le[{ref_label}10b]",
+                ]
+            )
+            dist_label += "10b"
+            ref_label += "10b"
+
+        chains.append(
+            f"[{dist_label}][{ref_label}]{self._get_filter_opts(self.METRIC_TO_FILTER_MAP[metric_name])}"
+        )
+        return chains
+
     def calculate(
         self,
-        metrics: List[MetricName] = ["ssim", "psnr"],
+        metrics: Union[List[MetricName], None] = None,
         vmaf_options: Union[VmafOptions, None] = None,
     ) -> Dict[MetricName, SingleMetricData]:
         """Calculate one or more metrics.
@@ -393,33 +713,41 @@ class FfmpegQualityMetrics:
         Returns:
             dict: A dictionary of per-frame info, with the key being the metric name and the value being a dict of frame numbers ('n') and metric values.
         """
+        if metrics is None:
+            metrics = ["ssim", "psnr"]
         if not metrics:
             raise FfmpegQualityMetricsError("No metrics specified!")
 
         if self.vmaf_cuda:
             if list(metrics) != ["vmaf"]:
                 raise FfmpegQualityMetricsError(
-                    "vmaf_cuda/--vmaf-cuda can only be used when 'vmaf' is the "
-                    "only metric, since GPU frames cannot be consumed by CPU "
-                    "filters (PSNR, SSIM, VIF, MSAD)."
+                    "CUDA VMAF requires VMAF as the sole metric. Use -m vmaf."
+                )
+            if vmaf_options and vmaf_options.get("ten_bit"):
+                raise FfmpegQualityMetricsError(
+                    "--vmaf-10bit requires CPU VMAF. CUDA VMAF uses 8-bit inputs."
                 )
             self._check_cuda_availability()
+        else:
+            for metric_name in metrics:
+                filter_name = self.METRIC_TO_FILTER_MAP.get(metric_name, None)
+                if filter_name not in self.POSSIBLE_FILTERS:
+                    raise FfmpegQualityMetricsError(f"No such metric '{metric_name}'")
+                if filter_name not in self.available_filters:
+                    raise FfmpegQualityMetricsError(
+                        f"Your ffmpeg version does not have the filter '{filter_name}'"
+                    )
 
-        # check available metrics
-        for metric_name in metrics:
-            filter_name = self.METRIC_TO_FILTER_MAP.get(metric_name, None)
-            if filter_name not in self.POSSIBLE_FILTERS:
-                raise FfmpegQualityMetricsError(f"No such metric '{metric_name}'")
-            if filter_name not in self.available_filters:
-                raise FfmpegQualityMetricsError(
-                    f"Your ffmpeg version does not have the filter '{filter_name}'"
-                )
+        # probe the inputs once, before running ffmpeg
+        if not self._inputs_checked:
+            self.check_inputs()
+            self._inputs_checked = True
 
         # set VMAF options specifically
         if "vmaf" in metrics:
             if not self.vmaf_cuda:
                 self._check_libvmaf_availability()
-            self.vmaf_options = self.DEFAULT_VMAF_OPTIONS
+            self.vmaf_options = self.DEFAULT_VMAF_OPTIONS.copy()
             # override with user-supplied options
             if vmaf_options:
                 for key, value in vmaf_options.items():
@@ -427,66 +755,93 @@ class FfmpegQualityMetrics:
                         self.vmaf_options[key] = value  # type: ignore
             self._set_vmaf_model_path(self.vmaf_options["model_path"])
 
+        frame_limit = ""
+        if self.num_frames is not None:
+            # trim can limit the aligned inputs while they are still CUDA frames.
+            if self.vmaf_cuda:
+                frame_limit = f"trim=end_frame={max(0, self.num_frames)},"
+            else:
+                frame_limit = f"select='lt(n\\,{self.num_frames})',"
+
+        # Apply dist_delay by trimming the leading, unmatched portion of one
+        # stream so the two streams are temporally aligned before comparison.
+        # libvmaf (and the other metric filters) pair frames sequentially, so a
+        # PTS-only shift (e.g. -itsoffset) is cancelled by the setpts reset below
+        # and has no effect. Trimming happens at decode time - no re-encode.
+        # dist_delay > 0: distorted is delayed against the reference, so the
+        #   reference has extra leading frames -> trim the reference.
+        # dist_delay < 0: the distorted stream leads -> trim the distorted.
+        ref_trim = f"trim=start={self.dist_delay}," if self.dist_delay > 0 else ""
+        dist_trim = f"trim=start={abs(self.dist_delay)}," if self.dist_delay < 0 else ""
+
+        # Normalize the time base and timestamps after trimming both inputs.
+        filter_chains = [
+            f"[0:v]{ref_trim}{frame_limit}settb=AVTB,setpts=PTS-STARTPTS[refaligned]",
+            f"[1:v]{dist_trim}{frame_limit}settb=AVTB,setpts=PTS-STARTPTS[distaligned]",
+        ]
         if self.vmaf_cuda:
-            filter_chains = [
-                "[0:v]scale_npp=format=yuv420p[ref]",
-                "[1:v]scale_npp=format=yuv420p[dist]",
-                f"[dist][ref]libvmaf_cuda='{self._get_libvmaf_filter_opts()}'",
-            ]
+            filter_chains.extend(
+                [
+                    "[refaligned]scale_npp=format=yuv420p[refpts]",
+                    "[distaligned]scale_npp=format=yuv420p[distpts]",
+                ]
+            )
         else:
-            # ffmpeg 7.1 or higher: scale2ref filter is deprecated
-            # input 0: ref, input 1: dist --> swapped for scale filter
+            # Use the trimmed reference for scaling to avoid buffering the skipped lead-in.
+            filter_chains.extend(
+                [
+                    "[refaligned]split=2[refscale][refpts]",
+                    f"[distaligned][refscale]scale=rw:rh:flags={self.scaling_algorithm}[distpts]",
+                ]
+            )
 
-            # Apply select filter if num_frames is specified
-            select_filter = ""
-            if self.num_frames is not None:
-                select_filter = f"select='lt(n\\,{self.num_frames})',"
-
-            filter_chains = [
-                f"[1][0]scale=rw:rh:flags={self.scaling_algorithm}[dist]",
-                f"[dist]{select_filter}settb=AVTB,setpts=PTS-STARTPTS[distpts]",
-                f"[0]{select_filter}settb=AVTB,setpts=PTS-STARTPTS[refpts]",
-            ]
-
-            # generate split filters depending on the number of models
-            n_splits = len(metrics)
-            if n_splits > 1:
-                for source in ["dist", "ref"]:
-                    suffixes = "".join(
-                        [f"[{source}{n}]" for n in range(1, n_splits + 1)]
-                    )
-                    filter_chains.extend(
-                        [
-                            f"[{source}pts]split={n_splits}{suffixes}",
-                        ]
-                    )
-
-            # special case, only one metric:
-            if n_splits == 1:
-                metric_name = metrics[0]
+        # generate split filters depending on the number of models
+        n_splits = len(metrics)
+        if n_splits > 1:
+            for source in ["dist", "ref"]:
+                suffixes = "".join([f"[{source}{n}]" for n in range(1, n_splits + 1)])
                 filter_chains.extend(
                     [
-                        f"[distpts][refpts]{self._get_filter_opts(self.METRIC_TO_FILTER_MAP[metric_name])}"
+                        f"[{source}pts]split={n_splits}{suffixes}",
                     ]
                 )
-            # all other cases:
-            else:
-                for n, metric_name in zip(range(1, n_splits + 1), metrics):
-                    filter_chains.extend(
-                        [
-                            f"[dist{n}][ref{n}]{self._get_filter_opts(self.METRIC_TO_FILTER_MAP[metric_name])}"
-                        ]
-                    )
+
+        # special case, only one metric:
+        if n_splits == 1:
+            filter_chains.extend(
+                self._get_metric_filter_chains(metrics[0], "distpts", "refpts")
+            )
+        # all other cases:
+        else:
+            for n, metric_name in zip(range(1, n_splits + 1), metrics):
+                filter_chains.extend(
+                    self._get_metric_filter_chains(metric_name, f"dist{n}", f"ref{n}")
+                )
+
+        # drop results of earlier calls to avoid accumulate metrics
+        # rebind (instead of clearing) so previously returned results stay intact
+        for metric_name in metrics:
+            self.data[metric_name] = []
+        self.global_stats = {}
 
         try:
             output = self._run_ffmpeg_command(filter_chains, desc=", ".join(metrics))
+            if self.dry_run:
+                return {}
             self._read_temp_files(metrics)
             if output:
                 self._read_ffmpeg_output(output, metrics)
             else:
                 raise FfmpegQualityMetricsError("ffmpeg output is empty!")
-        except Exception as e:
-            raise e
+        except RuntimeError as e:
+            if "could not initialize feature extractor" in str(e):
+                raise FfmpegQualityMetricsError(
+                    "Your ffmpeg build is linked against a libvmaf version that does not support "
+                    "one of the features required by the chosen VMAF model. "
+                    "VMAF v1 models (vmaf_v1.0.16 and newer) require libvmaf 3.2.1 or newer. "
+                    f"Original error:\n{e}"
+                ) from e
+            raise
         finally:
             self._cleanup_temp_files()
 
@@ -519,6 +874,16 @@ class FfmpegQualityMetrics:
             "log_fmt": "json",
             "n_threads": str(self.vmaf_options["n_threads"]),
             "n_subsample": str(self.vmaf_options["n_subsample"]),
+            # Terminate at the shorter of the two aligned streams. libvmaf is a
+            # framesync filter whose default (shortest=0, repeatlast=1) repeats
+            # the last frame of the shorter stream until the longer one ends.
+            # After dist_delay trims the leading frames to align the starts, the
+            # reference is typically still longer than the distorted clip (e.g. a
+            # full-length source vs a short recording); without shortest=1 those
+            # trailing reference frames are compared against a frozen distorted
+            # frame, cratering the pooled score. Compare only the overlap.
+            "shortest": "1",
+            "repeatlast": "0",
         }
 
         if self.vmaf_options["features"]:
@@ -576,7 +941,9 @@ class FfmpegQualityMetrics:
                 frame_data["metrics"]["n"] = int(frame_data["frameNum"]) + 1
                 self.data["vmaf"].append(frame_data["metrics"])
 
-    def _read_ffmpeg_output(self, ffmpeg_output: str, metrics=[]) -> None:
+    def _read_ffmpeg_output(
+        self, ffmpeg_output: str, metrics: List[MetricName]
+    ) -> None:
         """
         Read the metric values from ffmpeg's stderr, for those that don't output
         to a file.
@@ -613,43 +980,48 @@ class FfmpegQualityMetrics:
         # [Parsed_metadata_6 @ 0x10ad04ea0] lavfi.msad.msad.V=0.026455
         # [Parsed_metadata_6 @ 0x10ad04ea0] lavfi.msad.msad_avg=0.025318
 
-        lines = [line.strip() for line in ffmpeg_output.split("\n")]
-        current_frame = None
-        frame_data: Dict[str, float] = {}
+        # Each metadata filter instance (e.g. "[Parsed_metadata_4") prints its own
+        # "frame:" lines, and the output of several instances is interleaved.
+        # Collect the frames per instance, then keep only the instances that
+        # printed values for this metric.
+        frames_by_instance: Dict[str, List[Dict[str, float]]] = {}
+        metric_instances: List[str] = []
+        metric_prefix = f"lavfi.{metric_name}."
 
-        for line in lines:
+        for line in ffmpeg_output.split("\n"):
+            line = line.strip()
             if not line.startswith("[Parsed_metadata"):
                 continue
 
             fields = line.split(" ")
+            if len(fields) < 4:
+                continue
+            instance, entry = fields[0], fields[3]
 
             # a new frame appears
-            if fields[3].startswith("frame"):
-                # if we have data already
-                if frame_data:
-                    self.data[metric_name].append(frame_data)
-
-                # get the frame number and reset the frame data
-                current_frame = int(fields[3].split(":")[1])
-                frame_data = {"n": current_frame}
+            if entry.startswith("frame:"):
+                # the metadata filter counts from 0, all other metrics count from 1
+                frame_data: Dict[str, float] = {"n": int(entry.split(":")[1]) + 1}
+                frames_by_instance.setdefault(instance, []).append(frame_data)
                 continue
 
-            # no frame was set, or no VIF info present
-            if current_frame is None or not fields[3].startswith(
-                f"lavfi.{metric_name}"
+            # no frame was set, or no info for this metric
+            if instance not in frames_by_instance or not entry.startswith(
+                metric_prefix
             ):
                 continue
 
-            # we have a frame
-            key, value = fields[3].split("=")
-            key = key.replace(f"lavfi.{metric_name}.", "").replace(".", "_").lower()
-            frame_data[key] = round(float(value), 3)
+            if instance not in metric_instances:
+                metric_instances.append(instance)
 
-        # append final frame data
-        if frame_data:
-            self.data[metric_name].append(frame_data)
+            key, value = entry.split("=")
+            key = key.replace(metric_prefix, "").replace(".", "_").lower()
+            frames_by_instance[instance][-1][key] = round(float(value), 3)
 
-    def _read_temp_files(self, metrics=[]):
+        for instance in metric_instances:
+            self.data[metric_name].extend(frames_by_instance[instance])
+
+    def _read_temp_files(self, metrics: List[MetricName]) -> None:
         """
         Read the data from multiple temp files
         """
@@ -663,7 +1035,7 @@ class FfmpegQualityMetrics:
             self._read_psnr_temp_file()
 
     def _run_ffmpeg_command(
-        self, filter_chains: List[str] = [], desc: str = ""
+        self, filter_chains: List[str], desc: str = ""
     ) -> Union[str, None]:
         """
         Run the ffmpeg command to get the quality metrics.
@@ -701,20 +1073,19 @@ class FfmpegQualityMetrics:
         if start_offset_timestamp is not None:
             cmd.extend(["-ss", start_offset_timestamp])
 
-        cmd.extend(hwaccel_opts)
-
         # Add -r before -i only if no start_offset (to avoid seeking issues)
         # When seeking is used, -r before -i can interfere with frame-accurate seeking
         if start_offset_timestamp is None:
             cmd.extend(["-r", str(ref_framerate)])
 
-        cmd.extend(["-i", self.ref, "-itsoffset", str(self.dist_delay)])
+        # Note: dist_delay is applied via a trim filter in the filter graph (see
+        # calculate), not via -itsoffset. A PTS shift here would be cancelled by
+        # the setpts=PTS-STARTPTS reset and would not align the streams.
+        cmd.extend([*hwaccel_opts, "-i", self.ref])
 
         # Add -ss before distorted input if start_offset is specified
         if start_offset_timestamp is not None:
             cmd.extend(["-ss", start_offset_timestamp])
-
-        cmd.extend(hwaccel_opts)
 
         # Add -r before -i only if no start_offset
         if start_offset_timestamp is None:
@@ -722,20 +1093,21 @@ class FfmpegQualityMetrics:
 
         cmd.extend(
             [
+                *hwaccel_opts,
                 "-i",
                 self.dist,
                 "-filter_complex",
                 ";".join(filter_chains),
                 "-an",
+                "-f",
+                "null",
+                NUL,
             ]
         )
 
-        # For CUDA, num_frames is applied at the output level since the select
-        # filter does not operate on hardware frames.
-        if self.vmaf_cuda and self.num_frames is not None:
-            cmd.extend(["-frames:v", str(self.num_frames)])
-
-        cmd.extend(["-f", "null", NUL])
+        if self.dry_run:
+            print(quoted_cmd(cmd))
+            return ""
 
         if self.progress:
             logger.debug(quoted_cmd(cmd))
@@ -852,11 +1224,11 @@ class FfmpegQualityMetrics:
         Returns:
             List[str]: A list of VMAF model names
         """
-        return [
+        return sorted(
             f
             for f in os.listdir(FfmpegQualityMetrics.DEFAULT_VMAF_MODEL_DIRECTORY)
             if f.endswith(".json")
-        ]
+        )
 
     def get_global_stats(self) -> GlobalStats:
         """
@@ -892,6 +1264,46 @@ class FfmpegQualityMetrics:
             self.global_stats[metric_name] = stats
 
         return self.global_stats
+
+    def get_summary(self) -> str:
+        """
+        Return a short, human-readable table of the global stats (average, min, max)
+        for the main submetric of each calculated metric.
+
+        The main submetrics are defined in `SUMMARY_SUBMETRICS`. If a metric has none of them,
+        all of its submetrics are listed.
+
+        Returns:
+            str: The summary table, or an empty string if no data was calculated
+        """
+        global_stats = self.get_global_stats()
+        if not global_stats:
+            return ""
+
+        rows: List[Tuple[str, GlobalStatsData]] = []
+        for metric_name, metric_stats in global_stats.items():
+            main_keys = [
+                k
+                for k in self.SUMMARY_SUBMETRICS.get(metric_name, [])
+                if k in metric_stats
+            ]
+            for key in main_keys or list(metric_stats.keys()):
+                label = key if key.startswith(metric_name) else f"{metric_name}_{key}"
+                rows.append((label, metric_stats[key]))
+
+        n_frames = max(len(frames) for frames in self.data.values())
+        label_width = max(len("metric"), *(len(label) for label, _ in rows))
+
+        lines = [
+            f"Summary over {n_frames} frame{'s' if n_frames != 1 else ''}:",
+            f"  {'metric':<{label_width}} {'average':>10} {'min':>10} {'max':>10}",
+        ]
+        for label, stats in rows:
+            lines.append(
+                f"  {label:<{label_width}} {stats['average']:>10.3f}"
+                f" {stats['min']:>10.3f} {stats['max']:>10.3f}"
+            )
+        return "\n".join(lines)
 
     def get_results_csv(self) -> str:
         """

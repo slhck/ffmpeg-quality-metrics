@@ -10,7 +10,11 @@ import sys
 import traceback
 
 from .__init__ import __version__ as version
-from .ffmpeg_quality_metrics import FfmpegQualityMetrics, VmafOptions
+from .ffmpeg_quality_metrics import (
+    FfmpegQualityMetrics,
+    FfmpegQualityMetricsError,
+    VmafOptions,
+)
 from .log import CustomLogFormatter
 
 logger = logging.getLogger("ffmpeg-quality-metrics")
@@ -100,7 +104,12 @@ def main() -> None:
         "--dist-delay",
         type=float,
         default=0.0,
-        help="Delay the distorted video against the reference by this many seconds",
+        help=(
+            "Temporally align the inputs by trimming unmatched leading frames. "
+            "Positive means the distorted video starts later, so trim the "
+            "reference; negative means the distorted video starts earlier, so "
+            "trim the distorted input."
+        ),
     )
 
     ffmpeg_opts.add_argument(
@@ -149,6 +158,12 @@ def main() -> None:
         default="json",
         choices=["json", "csv"],
         help="Output format for the metrics",
+    )
+
+    output_opts.add_argument(
+        "--no-summary",
+        action="store_true",
+        help="Do not print a summary of the global stats to stderr after the calculation",
     )
 
     output_opts.add_argument(
@@ -204,11 +219,17 @@ def main() -> None:
     )
 
     vmaf_opts.add_argument(
+        "--vmaf-10bit",
+        action="store_true",
+        help="Convert both inputs to 10 bit before calculating VMAF. "
+        "This is recommended for VMAF v1 models (vmaf_v1.0.16 and newer), which should ideally be applied at 10-bit precision for SDR content.",
+    )
+
+    vmaf_opts.add_argument(
         "--vmaf-cuda",
         action="store_true",
-        help="Use CUDA-accelerated VMAF (libvmaf_cuda) with NVDEC decoding. "
-        "Requires an ffmpeg build with CUDA, libvmaf_cuda, and scale_npp. "
-        "Only valid when VMAF is the sole metric.",
+        help="Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg with "
+        "libvmaf_cuda and scale_npp, and VMAF as the sole metric.",
     )
 
     vmaf_opts.add_argument(
@@ -226,37 +247,42 @@ def main() -> None:
 
     setup_logger(logging.DEBUG if cli_args.verbose else logging.INFO)
 
-    ffqm = FfmpegQualityMetrics(
-        ref=cli_args.ref,
-        dist=cli_args.dist,
-        scaling_algorithm=cli_args.scaling_algorithm,
-        framerate=cli_args.framerate,
-        dist_delay=cli_args.dist_delay,
-        dry_run=cli_args.dry_run,
-        verbose=cli_args.verbose,
-        threads=cli_args.threads,
-        progress=cli_args.progress,
-        keep_tmp_files=cli_args.keep_tmp,
-        tmp_dir=cli_args.tmp_dir,
-        num_frames=cli_args.num_frames,
-        start_offset=cli_args.start_offset,
-        ffmpeg_path=cli_args.ffmpeg_path,
-        vmaf_cuda=cli_args.vmaf_cuda,
-    )
+    try:
+        ffqm = FfmpegQualityMetrics(
+            ref=cli_args.ref,
+            dist=cli_args.dist,
+            scaling_algorithm=cli_args.scaling_algorithm,
+            framerate=cli_args.framerate,
+            dist_delay=cli_args.dist_delay,
+            dry_run=cli_args.dry_run,
+            verbose=cli_args.verbose,
+            threads=cli_args.threads,
+            progress=cli_args.progress,
+            keep_tmp_files=cli_args.keep_tmp,
+            tmp_dir=cli_args.tmp_dir,
+            num_frames=cli_args.num_frames,
+            start_offset=cli_args.start_offset,
+            ffmpeg_path=cli_args.ffmpeg_path,
+            vmaf_cuda=cli_args.vmaf_cuda,
+        )
 
-    metrics = cli_args.metrics
+        metrics = cli_args.metrics
 
-    if "vmaf" in metrics:
-        vmaf_options: VmafOptions = {
-            "model_path": cli_args.vmaf_model_path,
-            "model_params": cli_args.vmaf_model_params,
-            "n_threads": cli_args.vmaf_threads,
-            "n_subsample": cli_args.vmaf_subsample,
-            "features": cli_args.vmaf_features,
-        }
-        ffqm.calculate(metrics, vmaf_options=vmaf_options)
-    else:
-        ffqm.calculate(metrics)
+        if "vmaf" in metrics:
+            vmaf_options: VmafOptions = {
+                "model_path": cli_args.vmaf_model_path,
+                "model_params": cli_args.vmaf_model_params,
+                "n_threads": cli_args.vmaf_threads,
+                "n_subsample": cli_args.vmaf_subsample,
+                "features": cli_args.vmaf_features,
+                "ten_bit": cli_args.vmaf_10bit,
+            }
+            ffqm.calculate(metrics, vmaf_options=vmaf_options)
+        else:
+            ffqm.calculate(metrics)
+    except FfmpegQualityMetricsError as e:
+        logger.error(str(e))
+        sys.exit(1)
 
     if cli_args.dry_run:
         logger.warning("Dry run specified, exiting without computing stats")
@@ -280,6 +306,9 @@ def main() -> None:
             sys.exit(1)
     else:
         print(output_data)
+
+    if not cli_args.no_summary:
+        logger.info(ffqm.get_summary())
 
     # Launch GUI if requested
     if cli_args.gui:

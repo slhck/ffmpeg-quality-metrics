@@ -6,18 +6,25 @@ on:
   pull_request:
     branches: [ master ]
 
-env:
-  FFMPEG_VERSION: "8.1"
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
     strategy:
       matrix:
-        python-version: ["3.10", "3.14"]
+        python-version: ["3.10", "3.14", "3.15"]
 
     steps:
     - uses: actions/checkout@v4
+    - name: Read FFmpeg version from Dockerfile
+      run: |
+        VERSION=$(sed -nE 's/^ARG FFMPEG_VERSION=([0-9]+\.[0-9]+)$/\1/p' Dockerfile)
+        if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+          echo "Could not determine FFmpeg version from Dockerfile" >&2
+          exit 1
+        fi
+        echo "FFMPEG_VERSION=${VERSION}" >> "$GITHUB_ENV"
     - name: Install uv
       uses: astral-sh/setup-uv@v3
     - name: Set up Python ${{ matrix.python-version }}
@@ -27,7 +34,7 @@ jobs:
       id: cache-ffmpeg
       with:
         path: /opt/ffmpeg/ffmpeg-n${{ env.FFMPEG_VERSION }}-latest-linux64-gpl-${{ env.FFMPEG_VERSION }}.tar.xz
-        key: ${{ runner.os }}-ffmpeg
+        key: ${{ runner.os }}-ffmpeg-${{ env.FFMPEG_VERSION }}
     - name: Download ffmpeg if not cached
       if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
       run: |
@@ -39,7 +46,7 @@ jobs:
         sudo mkdir -p /opt/ffmpeg/extracted
         sudo tar --strip-components 1 -xf /opt/ffmpeg/ffmpeg-n${{ env.FFMPEG_VERSION }}-latest-linux64-gpl-${{ env.FFMPEG_VERSION }}.tar.xz -C /opt/ffmpeg/extracted
         echo "Installing ffmpeg ${FFMPEG_VERSION}"
-        sudo cp /opt/ffmpeg/extracted/bin/ffmpeg /usr/bin/ffmpeg
+        sudo cp /opt/ffmpeg/extracted/bin/ffmpeg /opt/ffmpeg/extracted/bin/ffprobe /usr/bin/
     - name: Install dependencies
       run: |
         uv sync --group dev

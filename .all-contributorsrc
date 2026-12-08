@@ -75,7 +75,26 @@
       "avatar_url": "https://avatars.githubusercontent.com/u/25124866?v=4",
       "profile": "https://github.com/antonkesy",
       "contributions": [
-        "doc"
+        "doc",
+        "code"
+      ]
+    },
+    {
+      "login": "RogueKernel",
+      "name": "Rogue Kernel",
+      "avatar_url": "https://avatars.githubusercontent.com/u/263956334?v=4",
+      "profile": "https://roguekernel.com/",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "davidlindero",
+      "name": "David Lindero",
+      "avatar_url": "https://avatars.githubusercontent.com/u/5320473?v=4",
+      "profile": "https://github.com/davidlindero",
+      "contributions": [
+        "code"
       ]
     }
   ],

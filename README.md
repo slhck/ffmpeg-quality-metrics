@@ -1,7 +1,11 @@
-# FFmpeg Quality Metrics
+<h1 align="center">FFmpeg Quality Metrics</h1>
+
+<p align="center">
+  <img src="icon.png" alt="FFmpeg Quality Metrics logo" width="160" height="160">
+</p>
 
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-8-orange.svg?style=flat-square)](#contributors-)
+[![All Contributors](https://img.shields.io/badge/all_contributors-10-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
 [![PyPI version](https://img.shields.io/pypi/v/ffmpeg-quality-metrics.svg)](https://pypi.org/project/ffmpeg-quality-metrics)
@@ -55,15 +59,16 @@ Author: Werner Robitza <werner.robitza@gmail.com>
 What you need:
 
 - OS: Linux, macOS, Windows
-- Python 3.9 or higher
+- Python 3.10 or higher
 - FFmpeg 7.1 or higher:
   - **Linux:** Download a build matching your platform from [here](https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest).
   - **macOS:** Download the *snapshot* build from [here](https://evermeet.cx/ffmpeg/) or install via `brew install ffmpeg`.
   - **Windows:** Download an FFmpeg binary from [here](https://www.gyan.dev/ffmpeg/builds/). The `git essentials` build will suffice.
 
 Put the `ffmpeg` executable in your `$PATH`, e.g. `/usr/local/bin/ffmpeg`.
+If you have `ffprobe`, also put it next to it. It is used to check the inputs before the calculation (see [Input Checks](#input-checks)) and as a fallback for FPS detection.
 
-If you want to calculate VMAF, your ffmpeg build should include `libvmaf`. You also need the VMAF model files, which we bundle with this package, or you can download them from the [VMAF GitHub](https://github.com/Netflix/vmaf/tree/master/model).
+If you want to calculate VMAF, your ffmpeg build should include `libvmaf`. You also need the VMAF model files, which we bundle with this package, or you can download them from the [VMAF GitHub](https://github.com/Netflix/vmaf/tree/master/model). Note that the new VMAF v1 models (see [Specifying VMAF Model](#specifying-vmaf-model)) require an ffmpeg build linked against libvmaf 3.2.1 or newer.
 
 Using [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
@@ -93,7 +98,21 @@ ffmpeg-quality-metrics distorted.mp4 reference.y4m
 
 The distorted file will be automatically scaled to the resolution of the reference, and the default metrics (PSNR, SSIM) will be computed.
 
-Note that if your distorted file is not in time sync with the reference, you can use the `--dist-delay` option to delay the distorted file by a certain amount of seconds (positive or negative).
+If your distorted file is not in time sync with the reference, use
+`--dist-delay` to trim the unmatched lead-in before comparison. A positive
+value means the distorted file starts that many seconds later than the
+reference, so the reference lead-in is trimmed. A negative value means the
+distorted file starts earlier, so its lead-in is trimmed:
+
+```bash
+# distorted.mp4 begins with reference content from 12.5 seconds onward
+ffmpeg-quality-metrics distorted.mp4 reference.mp4 \
+  --metrics vmaf --dist-delay 12.5
+```
+
+The files are decoded and trimmed in the filtergraph; neither input is
+re-encoded. Metrics stop at the end of the shorter aligned stream, so trailing
+content from the longer file is not compared against a repeated final frame.
 
 > [!NOTE]
 > Raw YUV files cannot be read with this tool. We should all be using lossless containers like Y4M or FFV1. If you have a raw YUV file, you can use FFmpeg to convert it to a format that this tool can read. Adjust the options as needed.
@@ -101,6 +120,17 @@ Note that if your distorted file is not in time sync with the reference, you can
 > ```bash
 > ffmpeg -framerate 24 -video_size 1920x1080 -pix_fmt yuv420p -i input.yuv output.y4m
 > ```
+
+### Input Checks
+
+Before calculating the metrics, the tool probes both inputs with `ffprobe` and compares their resolution, frame rate, and duration (or frame count). If they differ, it prints a warning that explains the consequence, for example:
+
+```
+WARNING - Resolutions differ: distorted 854x480, reference 1280x720. The distorted video will be scaled to 1280x720 (bicubic) before comparison, which affects the metric values.
+WARNING - Durations differ: distorted 3.000 s, reference 2.000 s. Only the first 2.000 s are compared; the rest of the distorted video is ignored.
+```
+
+The tool stops with an error if an input cannot be read or has no video stream. `ffprobe` is expected next to the `ffmpeg` executable (see `--ffmpeg-path`) or in your `PATH`. If it is not found, the checks are skipped.
 
 ### Metrics
 
@@ -114,7 +144,7 @@ The following metrics are available in this tool:
 | VIF    | [Visual Information Fidelity](https://en.wikipedia.org/wiki/Visual_information_fidelity) | 0-100 (higher is better)                               | `scale_0`<br> `scale_1`<br> `scale_2`<br> `scale_3`                                                                                                                                                                                                                          | No                     |
 | MSAD   | Mean Sum of Absolute Differences                                                         | depends on input video, minimum is 0 (higher is worse) | `msad_y`<br> `msad_u`<br> `msad_v`<br> `msad_avg`                                                                                                                                                                                                                            | No                     |
 
-As shown in the table, every metric can have more than one submetric computed, and they will be printed in the output.
+As shown in the table, every metric can have more than one submetric computed, and they will be printed in the output. The exact set of VMAF submetrics depends on the chosen model and the libvmaf version; the table above shows the output for the default (v0) model. VMAF v1 models output different submetrics (e.g. CAMBI and chroma-related features).
 
 If you want to calculate additional metrics, enable them with the `--metrics` option:
 
@@ -138,15 +168,16 @@ usage: ffmpeg-quality-metrics [-h] [-n] [-v] [-p] [-k] [--tmp-dir TMP_DIR]
                               [-s {fast_bilinear,bilinear,bicubic,experimental,neighbor,area,bicublin,gauss,sinc,lanczos,spline}]
                               [-r FRAMERATE] [--dist-delay DIST_DELAY] [-t THREADS]
                               [--num-frames NUM_FRAMES] [--start-offset START_OFFSET]
-                              [--ffmpeg-path FFMPEG_PATH]
-                              [-o OUTPUT_FILE] [-of {json,csv}]
+                              [--ffmpeg-path FFMPEG_PATH] [-o OUTPUT_FILE] [-of {json,csv}]
+                              [--no-summary] [--gui] [--gui-host GUI_HOST] [--gui-port GUI_PORT]
                               [--vmaf-model-path VMAF_MODEL_PATH]
                               [--vmaf-model-params VMAF_MODEL_PARAMS [VMAF_MODEL_PARAMS ...]]
                               [--vmaf-threads VMAF_THREADS] [--vmaf-subsample VMAF_SUBSAMPLE]
+                              [--vmaf-10bit] [--vmaf-cuda]
                               [--vmaf-features VMAF_FEATURES [VMAF_FEATURES ...]]
                               dist ref
 
-ffmpeg-quality-metrics v3.4.2
+ffmpeg-quality-metrics v3.11.4
 
 positional arguments:
   dist                                  input file, distorted
@@ -165,38 +196,49 @@ General options:
                                         default if not specified) (default: None)
 
 Metric options:
-  -m {vmaf,psnr,ssim,vif,msad} [{vmaf,psnr,ssim,vif,msad} ...], --metrics {vmaf,psnr,ssim,vif,msad} [{vmaf,psnr,ssim,vif,msad} ...]
+  -m, --metrics {vmaf,psnr,ssim,vif,msad} [{vmaf,psnr,ssim,vif,msad} ...]
                                         Metrics to calculate. Specify multiple metrics like '--
                                         metrics ssim vmaf' (default: ['psnr', 'ssim'])
 
 FFmpeg options:
-  -s {fast_bilinear,bilinear,bicubic,experimental,neighbor,area,bicublin,gauss,sinc,lanczos,spline}, --scaling-algorithm {fast_bilinear,bilinear,bicubic,experimental,neighbor,area,bicublin,gauss,sinc,lanczos,spline}
+  -s, --scaling-algorithm {fast_bilinear,bilinear,bicubic,experimental,neighbor,area,bicublin,gauss,sinc,lanczos,spline}
                                         Scaling algorithm for ffmpeg (default: bicubic)
-  -r FRAMERATE, --framerate FRAMERATE   Force an input framerate (default: None)
-  --dist-delay DIST_DELAY               Delay the distorted video against the reference by this many
-                                        seconds (default: 0.0)
-  -t THREADS, --threads THREADS         Number of threads to do the calculations (default: 0)
-  --num-frames NUM_FRAMES               Number of frames to analyze from the input files (default: all
-                                        frames)
-  --start-offset START_OFFSET           Seek to this position before analyzing. Accepts timestamp (e.g.,
-                                        '00:00:10' or '10.5') or frame number with 'f:' prefix (e.g.,
-                                        'f:100'). Note: seeking may not be frame-accurate due to keyframe
-                                        constraints. (default: None)
+  -r, --framerate FRAMERATE             Force an input framerate (default: None)
+  --dist-delay DIST_DELAY               Temporally align the inputs by trimming unmatched leading
+                                        frames. Positive trims the reference; negative trims the
+                                        distorted input. (default: 0.0)
+  -t, --threads THREADS                 Number of threads to do the calculations (default: 0)
+  --num-frames NUM_FRAMES               Number of frames to analyze from the input files (default:
+                                        all frames) (default: None)
+  --start-offset START_OFFSET           Seek to this position before analyzing. Accepts timestamp
+                                        (e.g., '00:00:10' or '10.5') or frame number with 'f:'
+                                        prefix (e.g., 'f:100'). Note: seeking may not be frame-
+                                        accurate due to keyframe constraints. (default: None)
   --ffmpeg-path FFMPEG_PATH             Path to ffmpeg executable (default: ffmpeg)
 
 Output options:
-  -o OUTPUT_FILE, --output-file OUTPUT_FILE
-                                        Output file for the metrics. If not specified, stdout will
+  -o, --output-file OUTPUT_FILE         Output file for the metrics. If not specified, stdout will
                                         be used. (default: None)
-  -of {json,csv}, --output-format {json,csv}
-                                        Output format for the metrics (default: json)
+  -of, --output-format {json,csv}       Output format for the metrics (default: json)
+  --no-summary                          Do not print a summary of the global stats to stderr after
+                                        the calculation (default: False)
+  --gui                                 Open interactive GUI dashboard after computing metrics
+                                        (requires 'gui' extra: pip install 'ffmpeg-quality-
+                                        metrics[gui]') (default: False)
+  --gui-host GUI_HOST                   Host address for the GUI dashboard (default: 127.0.0.1)
+  --gui-port GUI_PORT                   Port for the GUI dashboard (default: 8050)
 
 VMAF options:
   --vmaf-model-path VMAF_MODEL_PATH     Use a specific VMAF model file. If none is chosen, picks a
                                         default model. You can also specify one of the following
-                                        built-in models: ['vmaf_v0.6.1.json', 'vmaf_4k_v0.6.1.json',
-                                        'vmaf_v0.6.1neg.json'] (default: /opt/homebrew/opt/libvmaf/s
-                                        hare/libvmaf/model/vmaf_v0.6.1.json)
+                                        built-in models: ['vmaf_4k_v0.6.1.json', 'vmaf_v0.6.1.json',
+                                        'vmaf_v0.6.1neg.json', 'vmaf_v1.0.16_1d5h_2160.json',
+                                        'vmaf_v1.0.16_3d0h.json', 'vmaf_v1.0.16_3d0h_2160.json',
+                                        'vmaf_v1.0.16_5d0h.json', 'vmaf_v1.0.16_hfr_1d5h_2160.json',
+                                        'vmaf_v1.0.16_hfr_3d0h.json',
+                                        'vmaf_v1.0.16_hfr_3d0h_2160.json',
+                                        'vmaf_v1.0.16_hfr_5d0h.json'] (default: /opt/homebrew/opt/li
+                                        bvmaf/share/libvmaf/model/vmaf_v0.6.1.json)
   --vmaf-model-params VMAF_MODEL_PARAMS [VMAF_MODEL_PARAMS ...]
                                         A list of params to pass to the VMAF model, specified as
                                         key=value. Specify multiple params like '--vmaf-model-params
@@ -208,6 +250,12 @@ VMAF options:
   --vmaf-subsample VMAF_SUBSAMPLE       Set the value of libvmaf's n_subsample option. This is the
                                         subsampling interval, so set to 1 for default behavior.
                                         (default: 1)
+  --vmaf-10bit                          Convert both inputs to 10 bit before calculating VMAF. This
+                                        is recommended for VMAF v1 models (vmaf_v1.0.16 and newer),
+                                        which should ideally be applied at 10-bit precision for SDR
+                                        content. (default: False)
+  --vmaf-cuda                           Compute VMAF on the GPU with CUDA decoding. Requires FFmpeg
+                                        with libvmaf_cuda and scale_npp, and VMAF as the sole metric.
   --vmaf-features VMAF_FEATURES [VMAF_FEATURES ...]
                                         A list of feature to enable. Pass the names of the features
                                         and any optional params. See https://github.com/Netflix/vmaf
@@ -253,15 +301,49 @@ As VMAF is more complex than the other metrics, it has a few more options.
 
 Use the `--vmaf-model-path` option to set the path to a different VMAF model file. The default is `vmaf_v0.6.1.json`.
 
-`libvmaf` version 2.x supports JSON-based model files only. This program has built-in support for the following models:
+This program has built-in support for the following models:
 
 ```
 vmaf_v0.6.1.json
-vmaf_4k_v0.6.1.json
 vmaf_v0.6.1neg.json
+vmaf_4k_v0.6.1.json
+vmaf_v1.0.16_3d0h.json
+vmaf_v1.0.16_5d0h.json
+vmaf_v1.0.16_1d5h_2160.json
+vmaf_v1.0.16_3d0h_2160.json
+vmaf_v1.0.16_hfr_3d0h.json
+vmaf_v1.0.16_hfr_5d0h.json
+vmaf_v1.0.16_hfr_1d5h_2160.json
+vmaf_v1.0.16_hfr_3d0h_2160.json
 ```
 
-Use the `4k` version if you have a 4K reference sample. The `neg` version [is explained here](https://netflixtechblog.com/toward-a-better-quality-metric-for-the-video-community-7ed94e752a30).
+The `vmaf_v0.6.1*` and `vmaf_4k_v0.6.1` files are the previous generation of models (VMAF v0). Use the `4k` version if you have a 4K reference sample. The `neg` version [is explained here](https://netflixtechblog.com/toward-a-better-quality-metric-for-the-video-community-7ed94e752a30).
+
+The `vmaf_v1.0.16*` files are the new generation of models (VMAF v1), released in June 2026, which offer better accuracy than the v0 models. Pick the model based on your viewing scenario:
+
+| Scenario       | Display | Normalized viewing distance | Model file                    | Score range |
+| -------------- | ------- | --------------------------- | ----------------------------- | ----------- |
+| Standard 1080p | 1080p   | 3H                          | `vmaf_v1.0.16_3d0h.json`      | [0, 100]    |
+| Phone          | 1080p   | 5H                          | `vmaf_v1.0.16_5d0h.json`      | [0, 100]    |
+| 4K default     | 2160p   | 1.5H                        | `vmaf_v1.0.16_1d5h_2160.json` | [0, 100]    |
+| 4K consumer TV | 2160p   | 3H                          | `vmaf_v1.0.16_3d0h_2160.json` | [0, 110]    |
+
+For high-frame-rate content (roughly 50/60 fps, e.g. sports), use the corresponding `vmaf_v1.0.16_hfr_*` variant instead.
+
+> [!IMPORTANT]
+> VMAF v1 models require an ffmpeg build linked against libvmaf 3.2.1 or newer. If your libvmaf is too old, this tool will print an error message. In that case, use the v0 models, or update your ffmpeg/libvmaf installation.
+>
+> Recent ffmpeg builds include a supported libvmaf version:
+>
+> - **Linux/Windows:** Download a release (or `master`) build from [BtbN's FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest).
+> - **macOS:** Run `brew upgrade ffmpeg libvmaf` to get libvmaf 3.2.1 or newer.
+> - **Docker:** The [Docker image of this project](#running-with-docker) uses the latest ffmpeg release build from BtbN, which includes libvmaf 3.2.1 and supports the v1 models.
+
+VMAF v1 should ideally be applied at 10-bit precision for SDR content, which helps more accurately capture the presence of banding. Use the `--vmaf-10bit` option to convert both inputs to 10 bit before calculating VMAF, even if they are 8-bit:
+
+```bash
+ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path vmaf_v1.0.16_3d0h.json --vmaf-10bit
+```
 
 You can either specify an absolute path to an existing model, e.g.:
 
@@ -269,11 +351,14 @@ You can either specify an absolute path to an existing model, e.g.:
 /usr/local/opt/libvmaf/share/model/vmaf_v0.6.1neg.json
 ```
 
-Or pass the file name to the built-in model. So all of these work:
+Or pass the file name of a built-in model. So all of these work:
 
 ```bash
-# use a downloaded JSON model for libvmaf 2.x
+# use a built-in VMAF v0 model
 ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path vmaf_v0.6.1neg.json
+
+# use a built-in VMAF v1 model, measured at 10 bit as recommended
+ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path vmaf_v1.0.16_3d0h.json --vmaf-10bit
 
 # use a different path for models on your system
 ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path /usr/local/opt/libvmaf/share/model/vmaf_v0.6.1neg.json
@@ -281,25 +366,19 @@ ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-path /usr/local/opt
 
 #### CUDA-Accelerated VMAF
 
-If your ffmpeg build has CUDA support (with `libvmaf_cuda` and `scale_npp`), you can compute VMAF on the GPU using `--vmaf-cuda`:
+Use `--vmaf-cuda` to decode both inputs with NVDEC and compute VMAF on the GPU.
 
 ```bash
 ffmpeg-quality-metrics dist.mp4 ref.mp4 -m vmaf --vmaf-cuda
 ```
 
-This decodes both inputs with NVDEC, keeps frames in GPU memory, reformats them to YUV420p via `scale_npp`, and runs `libvmaf_cuda` for the metric calculation, avoiding CPU/GPU memory transfers.
+CUDA mode applies `--start-offset` and `--dist-delay` the same way as CPU mode. It trims unmatched leading frames and resets both timestamps before comparison. `--num-frames` limits the number of frames after trimming. The decoded frames stay on the GPU throughout the comparison.
 
-Requirements:
+CUDA mode requires the following.
 
-- ffmpeg built with `--enable-cuda-nvcc --enable-libnpp --enable-libvmaf`
-- `libvmaf` itself built with CUDA support
-
-Limitations:
-
-- Only `vmaf` can be computed in this mode — combining it with `psnr`, `ssim`, `vif`, or `msad` is rejected, since those filters do not operate on CUDA frames.
-- Reference and distorted inputs must already have the same resolution (no on-the-fly scaling matching).
-- `--scaling-algorithm` and `--threads` have no effect.
-- If CUDA support is missing, the tool exits with an error explaining what is needed.
+- An FFmpeg build with the `libvmaf_cuda` and `scale_npp` filters and the `cuda` hardware accelerator.
+- Two 8-bit inputs with the same resolution and a codec supported by the GPU's decoder.
+- `-m vmaf` as the sole metric. Use CPU VMAF for `--vmaf-10bit`.
 
 #### Specifying VMAF Features
 
@@ -399,6 +478,16 @@ ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf --vmaf-model-params enable_trans
 >
 > The `enable_conf_interval` parameter currently does not change the output.
 
+You can also override individual feature options of the model by prefixing the option with the feature name and a dot. This is useful for the CAMBI feature used by VMAF v1 models: if you know the encode-side width, height, and bit depth of the distorted video (i.e., the dimensions and bit depth at which the video was actually encoded, before any rescaling for display), you can pass them along. For example, for a 1280x720 8-bit encoded video that is measured against a 1080p reference:
+
+```bash
+ffmpeg-quality-metrics dist.mkv ref.mkv -m vmaf \
+    --vmaf-model-path vmaf_v1.0.16_3d0h.json --vmaf-10bit \
+    --vmaf-model-params cambi.enc_width=1280 cambi.enc_height=720 cambi.enc_bitdepth=8
+```
+
+These overrides are merged into the model's CAMBI feature options. When they are not provided, CAMBI falls back to the input width/height and bit depth.
+
 ## Examples
 
 Run PSNR, SSIM, VMAF and VIF at the same time:
@@ -462,6 +551,18 @@ ffmpeg-quality-metrics dist.mkv ref.mkv -m psnr -o output.json
 ```
 
 The output file will be in the same format as the JSON output.
+
+After the calculation, a summary of the global stats (average, minimum, and maximum) of the main submetrics is printed to stderr, so it does not interfere with the JSON or CSV output on stdout:
+
+```
+INFO - Summary over 3 frames:
+  metric         average        min        max
+  vmaf            14.258     14.055     14.464
+  psnr_avg        20.840     20.830     20.850
+  ssim_avg         0.945      0.945      0.946
+```
+
+Use `--no-summary` to disable it.
 
 ### JSON Output
 
@@ -569,6 +670,10 @@ from ffmpeg_quality_metrics import FfmpegQualityMetrics
 
 ffqm = FfmpegQualityMetrics("path/to/reference-video.mp4", "path/to/distorted-video.mp4")
 
+# compare the inputs and log warnings if they differ (calculate() also runs this)
+# returns (ref_info, dist_info), or None if ffprobe is not available
+input_info = ffqm.check_inputs()
+
 metrics = ffqm.calculate(["ssim", "psnr"])
 
 # check the available metrics
@@ -584,6 +689,13 @@ print(sum([frame["ssim_y"] for frame in metrics["ssim"]]) / len(metrics["ssim"])
 
 # or just get the global stats
 print(ffqm.get_global_stats()["ssim"]["ssim_y"]["average"])
+
+# print a short summary table of the main submetrics
+print(ffqm.get_summary())
+
+# probe a single file
+print(FfmpegQualityMetrics.probe_input("path/to/reference-video.mp4"))
+# {'path': 'path/to/reference-video.mp4', 'width': 1280, 'height': 720, 'framerate': 25.0, 'duration': 10.0, 'nb_frames': 250}
 ```
 
 For more usage please read [the docs](https://htmlpreview.github.io/?https://github.com/slhck/ffmpeg-quality-metrics/blob/master/docs/ffmpeg_quality_metrics.html).
@@ -605,7 +717,9 @@ For more usage please read [the docs](https://htmlpreview.github.io/?https://git
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/ls-milkyway"><img src="https://avatars.githubusercontent.com/u/55090624?v=4?s=100" width="100px;" alt="ls-milkyway"/><br /><sub><b>ls-milkyway</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=ls-milkyway" title="Code">💻</a></td>
     </tr>
     <tr>
-      <td align="center" valign="top" width="14.28%"><a href="https://github.com/antonkesy"><img src="https://avatars.githubusercontent.com/u/25124866?v=4?s=100" width="100px;" alt="Anton Kesy"/><br /><sub><b>Anton Kesy</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=antonkesy" title="Documentation">📖</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/antonkesy"><img src="https://avatars.githubusercontent.com/u/25124866?v=4?s=100" width="100px;" alt="Anton Kesy"/><br /><sub><b>Anton Kesy</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=antonkesy" title="Documentation">📖</a> <a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=antonkesy" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://roguekernel.com/"><img src="https://avatars.githubusercontent.com/u/263956334?v=4?s=100" width="100px;" alt="Rogue Kernel"/><br /><sub><b>Rogue Kernel</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=RogueKernel" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/davidlindero"><img src="https://avatars.githubusercontent.com/u/5320473?v=4?s=100" width="100px;" alt="David Lindero"/><br /><sub><b>David Lindero</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=davidlindero" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
