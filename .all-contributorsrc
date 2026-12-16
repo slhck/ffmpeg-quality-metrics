@@ -96,6 +96,16 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "vefose",
+      "name": "vefose",
+      "avatar_url": "https://avatars.githubusercontent.com/u/322361162?v=4",
+      "profile": "https://github.com/vefose",
+      "contributions": [
+        "code",
+        "test"
+      ]
     }
   ],
   "contributorsPerLine": 7,
