@@ -1,3 +1,12 @@
+## [3.14.2] - 2026-12-16
+
+### ⚡ Performance
+
+- Skip pretty-printing the full VMAF log outside debug mode
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.14.2
 ## [3.14.1] - 2026-12-16
 
 ### 🐛 Bug Fixes
