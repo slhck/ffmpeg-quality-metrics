@@ -619,3 +619,43 @@ def test_cuda_aligns_inputs_before_vmaf(
     ]
     assert filters[4].startswith("[distpts][refpts]libvmaf_cuda=")
     assert "shortest=1:repeatlast=0" in filters[4]
+
+
+def test_default_vmaf_model_path_falls_back_when_share_dir_lacks_model(monkeypatch):
+    share_dir = os.path.join("/usr", "local", "share", "model")
+    share_model = os.path.join(share_dir, "vmaf_v0.6.1.json")
+    bundled = os.path.join(ffqm.DEFAULT_VMAF_MODEL_DIRECTORY, "vmaf_v0.6.1.json")
+
+    monkeypatch.setattr(metrics_module, "has_brew", lambda: False)
+    monkeypatch.setattr(os.path, "isdir", lambda p: p == share_dir)
+    monkeypatch.setattr(os.path, "isfile", lambda p: p == bundled)
+
+    assert ffqm.get_default_vmaf_model_path() == bundled
+
+    monkeypatch.setattr(os.path, "isfile", lambda p: p in {share_model, bundled})
+    assert ffqm.get_default_vmaf_model_path() == share_model
+
+
+def test_default_vmaf_model_path_falls_back_when_brew_dir_lacks_model(
+    monkeypatch, tmp_path
+):
+    brew_model_dir = tmp_path / "brew_models"
+    brew_model_dir.mkdir()
+    share_model = os.path.join("/usr", "local", "share", "model", "vmaf_v0.6.1.json")
+    bundled = os.path.join(ffqm.DEFAULT_VMAF_MODEL_DIRECTORY, "vmaf_v0.6.1.json")
+    real_isfile = os.path.isfile
+
+    monkeypatch.setattr(metrics_module, "has_brew", lambda: True)
+    monkeypatch.setattr(metrics_module, "ffmpeg_is_from_brew", lambda: True)
+    monkeypatch.setattr(
+        ffqm, "get_brewed_vmaf_model_path", staticmethod(lambda: str(brew_model_dir))
+    )
+    monkeypatch.setattr(
+        os.path, "isfile", lambda p: False if p == share_model else real_isfile(p)
+    )
+
+    assert ffqm.get_default_vmaf_model_path() == bundled
+
+    brew_model = brew_model_dir / "vmaf_v0.6.1.json"
+    brew_model.write_text("{}")
+    assert ffqm.get_default_vmaf_model_path() == str(brew_model)

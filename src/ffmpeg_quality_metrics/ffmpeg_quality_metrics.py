@@ -1198,23 +1198,24 @@ class FfmpegQualityMetrics:
         Returns:
             str: the path
         """
+        default_model = "vmaf_v0.6.1.json"
+
         if has_brew() and ffmpeg_is_from_brew():
             # If the user installed ffmpeg using homebrew
             model_path = FfmpegQualityMetrics.get_brewed_vmaf_model_path()
             if model_path is not None:
-                return os.path.join(
-                    model_path,
-                    "vmaf_v0.6.1.json",
-                )
+                brewed_model = os.path.join(model_path, default_model)
+                if os.path.isfile(brewed_model):
+                    return brewed_model
 
-        share_path = os.path.join("/usr", "local", "share", "model")
-        if os.path.isdir(share_path):
-            return os.path.join(share_path, "vmaf_v0.6.1.json")
-        else:
-            # return the bundled file as a fallback
-            return os.path.join(
-                FfmpegQualityMetrics.DEFAULT_VMAF_MODEL_DIRECTORY, "vmaf_v0.6.1.json"
-            )
+        share_model = os.path.join("/usr", "local", "share", "model", default_model)
+        if os.path.isfile(share_model):
+            return share_model
+
+        # return the bundled file as a fallback
+        return os.path.join(
+            FfmpegQualityMetrics.DEFAULT_VMAF_MODEL_DIRECTORY, default_model
+        )
 
     @staticmethod
     def get_supplied_vmaf_models() -> List[str]:
