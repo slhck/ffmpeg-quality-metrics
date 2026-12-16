@@ -1217,16 +1217,17 @@ def run_dashboard(
 ) -> None:
     """Run the Dash dashboard for multi-clip comparison"""
     import sys
+    from contextlib import redirect_stdout
+    from unittest.mock import patch
+
     import click
 
     # Monkey patch click.echo to redirect Flask's startup messages to stderr
     _original_echo = click.echo
 
-    def echo_to_stderr(*args, **kwargs):
+    def echo_to_stderr(*args: Any, **kwargs: Any) -> None:
         kwargs["err"] = True
         _original_echo(*args, **kwargs)
-
-    click.echo = echo_to_stderr
 
     # Configure logging to use stderr for werkzeug and dash
     werkzeug_logger = logging.getLogger("werkzeug")
@@ -1240,17 +1241,8 @@ def run_dashboard(
         logger_obj.setLevel(logging.INFO)
         logger_obj.propagate = False  # Don't propagate to root logger
 
-    # Temporarily redirect stdout to stderr to catch Dash's startup message
-    _original_stdout = sys.stdout
-    sys.stdout = sys.stderr
-
-    try:
-        app = create_app(data)
-        # Restore stdout before running the server
-        # (the server should continue to use our configured loggers)
-        sys.stdout = _original_stdout
+    # Keep dashboard startup messages out of the metrics on stdout.
+    with patch.object(click, "echo", echo_to_stderr):
+        with redirect_stdout(sys.stderr):
+            app = create_app(data)
         app.run(host=host, port=port, debug=debug)
-    finally:
-        # Restore original click.echo and stdout
-        sys.stdout = _original_stdout
-        click.echo = _original_echo
