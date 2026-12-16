@@ -935,7 +935,8 @@ class FfmpegQualityMetrics:
         """
         with open(self.temp_files["libvmaf"], "r") as in_vmaf:
             vmaf_log = json.load(in_vmaf)
-            logger.debug(f"VMAF log: {json.dumps(vmaf_log, indent=4)}")
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug("VMAF log: %s", json.dumps(vmaf_log, indent=4))
             for frame_data in vmaf_log["frames"]:
                 # append frame number, increase +1
                 frame_data["metrics"]["n"] = int(frame_data["frameNum"]) + 1

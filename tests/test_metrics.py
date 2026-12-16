@@ -2,12 +2,14 @@
 
 import csv
 import json
+import logging
 import os
 import shlex
 import shutil
 import subprocess
 from io import StringIO
 from typing import cast
+from unittest.mock import patch
 
 import pytest
 
@@ -56,6 +58,21 @@ class TestMetrics:
             ["vmaf"], vmaf_options=cast(VmafOptions, vmaf_opts)
         )["vmaf"]
         self._test_frame_by_frame(EXPECTED["vmaf"], run_ret)
+
+    @pytest.mark.parametrize("level", [logging.INFO, logging.DEBUG])
+    def test_vmaf_log_only_formatted_for_debug(self, caplog, level):
+        with (
+            caplog.at_level(level, logger=metrics_module.logger.name),
+            patch.object(metrics_module, "json", wraps=json) as log_json,
+        ):
+            frames = ffqm(REF, DIST).calculate(["vmaf"])["vmaf"]
+
+        self._test_frame_by_frame(EXPECTED["vmaf"], frames)
+        if level == logging.DEBUG:
+            log_json.dumps.assert_called_once()
+            assert "VMAF log:" in caplog.text
+        else:
+            log_json.dumps.assert_not_called()
 
     def test_vmaf_v1(self):
         vmaf_opts = {"model_path": "vmaf_v1.0.16_3d0h.json", "ten_bit": True}
