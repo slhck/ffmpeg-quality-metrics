@@ -1,3 +1,17 @@
+## [3.14.1] - 2026-12-16
+
+### 🐛 Bug Fixes
+
+- *(vmaf)* Fall back to the bundled model if missing
+
+### 📚 Documentation
+
+- *(contributors)* Credit vefose for code and tests
+
+### ⚙️ Miscellaneous Tasks
+
+- *(ci)* Publish releases to PyPI with OIDC
+- Bump version to 3.14.1
 ## [3.14.0] - 2026-12-08
 
 ### 🚀 Features
