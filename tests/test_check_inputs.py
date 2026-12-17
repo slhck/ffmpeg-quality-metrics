@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import subprocess
 
 import pytest
@@ -200,3 +201,32 @@ def test_cli_error_without_traceback(clips):
     assert "No video stream found" in result.stderr
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize("dist_delay", [0.0, 0.2, -0.2])
+def test_num_frames_stops_decoding_after_alignment(tmp_path, monkeypatch, dist_delay):
+    clip = _make_clip(tmp_path / "long.mp4", size="64x48", rate=25, duration=6)
+    full = ffqm(clip, clip, dist_delay=dist_delay, threads=1).calculate(
+        ["ssim", "psnr"]
+    )
+    run_command = mod.run_command
+    decoded = []
+
+    def record_decoded_frames(cmd, **kwargs):
+        if "-filter_complex" not in cmd:
+            return run_command(cmd, **kwargs)
+        stdout, stderr = run_command(
+            [cmd[0], "-loglevel", "verbose", *cmd[1:]], **kwargs
+        )
+        decoded.extend(int(n) for n in re.findall(r"(\d+) frames decoded", stderr))
+        return stdout, stderr
+
+    monkeypatch.setattr(mod, "run_command", record_decoded_frames)
+    limited = ffqm(clip, clip, dist_delay=dist_delay, num_frames=3, threads=1)
+    scores = limited.calculate(["ssim", "psnr"])
+
+    assert scores == {metric: frames[:3] for metric, frames in full.items()}
+    # Frames may be decoded ahead of the filter limit, but the rest of the
+    # 150-frame clip should not be decoded just to compare three frames.
+    assert len(decoded) == 2
+    assert max(decoded) < 150
