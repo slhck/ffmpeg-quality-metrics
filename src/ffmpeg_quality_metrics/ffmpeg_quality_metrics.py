@@ -717,6 +717,7 @@ class FfmpegQualityMetrics:
             metrics = ["ssim", "psnr"]
         if not metrics:
             raise FfmpegQualityMetricsError("No metrics specified!")
+        metrics = list(dict.fromkeys(metrics))
 
         if self.vmaf_cuda:
             if list(metrics) != ["vmaf"]:

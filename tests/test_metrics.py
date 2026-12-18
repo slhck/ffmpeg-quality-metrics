@@ -156,6 +156,13 @@ class TestMetrics:
         run_ret = ffqm(REF, DIST).calculate(["vif"])["vif"]
         self._test_frame_by_frame(EXPECTED["vif"], run_ret)
 
+    def test_duplicate_metrics_deduplicated(self):
+        data = ffqm(REF, DIST).calculate(["vif", "vif", "psnr", "psnr"])
+        assert [fr["n"] for fr in data["vif"]] == [1, 2, 3]
+        assert [fr["n"] for fr in data["psnr"]] == [1, 2, 3]
+        self._test_frame_by_frame(EXPECTED["vif"], data["vif"])
+        self._test_frame_by_frame(EXPECTED["psnr"], data["psnr"])
+
     def test_vif_and_msad(self):
         f = ffqm(REF, DIST)
         data = f.calculate(["vif", "msad"])
