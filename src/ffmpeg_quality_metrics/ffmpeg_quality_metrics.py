@@ -758,11 +758,9 @@ class FfmpegQualityMetrics:
 
         frame_limit = ""
         if self.num_frames is not None:
-            # trim can limit the aligned inputs while they are still CUDA frames.
-            if self.vmaf_cuda:
-                frame_limit = f"trim=end_frame={max(0, self.num_frames)},"
-            else:
-                frame_limit = f"select='lt(n\\,{self.num_frames})',"
+            # trim ends the stream at the limit; select would discard later
+            # frames but still decode each input to EOF.
+            frame_limit = f"trim=end_frame={max(0, self.num_frames)},"
 
         # Apply dist_delay by trimming the leading, unmatched portion of one
         # stream so the two streams are temporally aligned before comparison.
