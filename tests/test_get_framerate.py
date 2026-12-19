@@ -54,3 +54,22 @@ class TestGetFramerate:
 
         with pytest.raises(FfmpegQualityMetricsError):
             mod.FfmpegQualityMetrics.get_framerate("whatever.nut")
+
+    def test_ignores_fps_in_filename_and_metadata(self, tmp_path):
+        clip = tmp_path / "clip 60 fps.mkv"
+        os.symlink(os.path.abspath(REF), clip)
+        fps = ffqm.get_framerate(str(clip))
+        assert fps == pytest.approx(25, abs=0.01)
+
+    def test_ignores_fps_in_metadata_banner(self, monkeypatch):
+        import ffmpeg_quality_metrics.ffmpeg_quality_metrics as mod
+
+        banner = (
+            "Input #0, matroska,webm, from 'sample 60 fps.mkv':\n"
+            "  Metadata:\n"
+            "    title           : Recorded at 120 fps\n"
+            "  Stream #0:0(eng): Video: h264, yuv420p, 1280x720, 29.97 fps, 29.97 tbr\n"
+        )
+        monkeypatch.setattr(mod, "run_command", lambda *a, **kw: ("", banner))
+        fps = mod.FfmpegQualityMetrics.get_framerate("sample 60 fps.mkv")
+        assert fps == pytest.approx(29.97, abs=0.001)
