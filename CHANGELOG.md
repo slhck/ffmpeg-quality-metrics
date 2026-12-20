@@ -1,3 +1,18 @@
+## [3.14.3] - 2026-12-20
+
+### 🐛 Bug Fixes
+
+- *(gui)* Scope Click output redirection to the dashboard
+- Deduplicate metric names in calculate() (#102)
+- Match fps only on video stream lines in get_framerate() (#103)
+
+### 📚 Documentation
+
+- *(readme)* Center project icon artwork
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.14.3
 ## [3.14.2] - 2026-12-16
 
 ### ⚡ Performance
