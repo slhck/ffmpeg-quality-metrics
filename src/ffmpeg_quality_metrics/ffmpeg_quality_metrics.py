@@ -337,14 +337,13 @@ class FfmpegQualityMetrics:
         """
         cmd = [ffmpeg_path, "-nostdin", "-y", "-i", input_file]
 
-        output = run_command(cmd, allow_error=True)
-        pattern = re.compile(r"(\d+(\.\d+)?) fps")
-        try:
-            if pattern_ret := pattern.search(str(output)):
-                match = pattern_ret.groups()[0]
-                return float(match)
-        except Exception:
-            pass
+        stdout, stderr = run_command(cmd, allow_error=True)
+        video_line = re.compile(r"^\s*Stream #.*:\s*Video:")
+        fps_pattern = re.compile(r"(?:^|[\s,])(\d+(?:\.\d+)?) fps\b")
+        for line in (stderr + "\n" + stdout).splitlines():
+            if video_line.search(line):
+                if match := fps_pattern.search(line):
+                    return float(match.group(1))
 
         # Fallback: the ffmpeg banner did not contain an "<n> fps" token (this
         # happens for some container/codec combinations, e.g. FFV1 in .nut,
