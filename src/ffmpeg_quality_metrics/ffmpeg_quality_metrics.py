@@ -632,12 +632,20 @@ class FfmpegQualityMetrics:
         if self.start_offset.startswith("f:"):
             try:
                 frame_num = float(self.start_offset[2:])
-                timestamp = frame_num / framerate
-                return str(timestamp)
             except ValueError:
                 raise FfmpegQualityMetricsError(
                     f"Invalid frame number in start_offset: {self.start_offset}"
                 )
+            if not math.isfinite(frame_num) or frame_num < 0:
+                raise FfmpegQualityMetricsError(
+                    f"Invalid frame number in start_offset: {self.start_offset}"
+                )
+            if not math.isfinite(framerate) or framerate <= 0:
+                raise FfmpegQualityMetricsError(
+                    f"Invalid framerate for frame-based start_offset: {framerate}"
+                )
+            timestamp = frame_num / framerate
+            return str(timestamp)
 
         # Otherwise, assume it's a timestamp string (e.g., "00:00:10" or "10.5")
         return self.start_offset

@@ -397,6 +397,15 @@ class TestMetrics:
         # Should get 2 frames (frames 2 and 3 from original)
         assert len(f.data["psnr"]) == 2
 
+    def test_start_offset_invalid_frame_values(self):
+        for bad in ("f:-1", "f:nan", "f:inf", "f:-inf"):
+            f = ffqm(REF, DIST, start_offset=bad)
+            with pytest.raises(FfmpegQualityMetricsError):
+                f._parse_start_offset(25.0)
+        f = ffqm(REF, DIST, start_offset="f:10")
+        with pytest.raises(FfmpegQualityMetricsError):
+            f._parse_start_offset(0.0)
+
     def test_start_offset_with_num_frames(self):
         # Test combining start_offset with num_frames
         f = ffqm(REF, DIST, start_offset="0.04", num_frames=1)
