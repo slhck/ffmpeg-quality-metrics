@@ -1,3 +1,12 @@
+## [3.15.0] - 2026-12-22
+
+### 🚀 Features
+
+- *(gui)* Add offline HTML reports with uPlot
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.15.0
 ## [3.14.4] - 2026-12-22
 
 ### 🐛 Bug Fixes
