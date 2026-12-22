@@ -27,12 +27,7 @@ COPY --from=builder /ffmpeg/bin/ffmpeg /usr/local/bin
 COPY --from=builder /ffmpeg/bin/ffprobe /usr/local/bin
 RUN chmod +x /usr/local/bin/ffmpeg /usr/local/bin/ffprobe
 
-# install app in dev mode:
-# COPY . /app
-# WORKDIR /app
-# RUN pip3 install -r requirements.txt && pip3 install .
-
-# install app in prod mode
-RUN pip3 install ffmpeg-quality-metrics
+# Tag builds can start before the corresponding release reaches PyPI.
+RUN --mount=type=bind,target=/src pip3 install --no-cache-dir /src
 
 ENTRYPOINT ["ffmpeg-quality-metrics"]
