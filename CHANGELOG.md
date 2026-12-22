@@ -1,3 +1,13 @@
+## [3.14.4] - 2026-12-22
+
+### 🐛 Bug Fixes
+
+- *(seek)* Reject invalid frame offsets (#104)
+- *(seek)* Reject zero rates and timestamp overflow
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.14.4
 ## [3.14.3] - 2026-12-20
 
 ### 🐛 Bug Fixes
