@@ -104,6 +104,21 @@ class InputInfo(TypedDict):
 # MAIN CLASSES
 
 
+def _summarize_values(values: List[float]) -> GlobalStatsData:
+    # Filter out non-finite values (inf, -inf, nan) for robust statistics
+    finite = [v for v in values if math.isfinite(v)]
+    # Fallback to [0.0] if all values are non-finite to prevent crashes
+    all_values = finite if finite else [0.0]
+
+    return {
+        "average": round(float(mean(all_values)), 3),
+        "median": round(float(median(all_values)), 3),
+        "stdev": round(float(pstdev(finite)) if len(finite) > 1 else 0.0, 3),
+        "min": round(min(all_values), 3),
+        "max": round(max(all_values), 3),
+    }
+
+
 class FfmpegQualityMetricsError(Exception):
     pass
 
@@ -1263,20 +1278,7 @@ class FfmpegQualityMetrics:
             stats: Dict[str, GlobalStatsData] = {}
             for submetric_key in submetric_keys:
                 values = [float(frame[submetric_key]) for frame in metric_data]
-                # Filter out non-finite values (inf, -inf, nan) for robust statistics
-                finite = [v for v in values if math.isfinite(v)]
-                # Fallback to [0.0] if all values are non-finite to prevent crashes
-                all_values = finite if finite else [0.0]
-
-                stats[submetric_key] = {
-                    "average": round(float(mean(all_values)), 3),
-                    "median": round(float(median(all_values)), 3),
-                    "stdev": round(
-                        float(pstdev(finite)) if len(finite) > 1 else 0.0, 3
-                    ),
-                    "min": round(min(all_values), 3),
-                    "max": round(max(all_values), 3),
-                }
+                stats[submetric_key] = _summarize_values(values)
             self.global_stats[metric_name] = stats
 
         return self.global_stats

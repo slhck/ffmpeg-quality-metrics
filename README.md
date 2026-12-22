@@ -1,7 +1,7 @@
 <h1 align="center">FFmpeg Quality Metrics</h1>
 
 <p align="center">
-  <img src="icon.png" alt="FFmpeg Quality Metrics logo" width="160" height="160">
+  <img src="src/ffmpeg_quality_metrics/viewer/icon.png" alt="FFmpeg Quality Metrics logo" width="160" height="160">
 </p>
 
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
@@ -46,8 +46,6 @@ Author: Werner Robitza <werner.robitza@gmail.com>
   - [JSON Output](#json-output)
   - [CSV Output](#csv-output)
 - [GUI Visualization](#gui-visualization)
-  - [Installation](#installation)
-  - [Interactive Dashboard](#interactive-dashboard)
 - [API](#api)
 - [Contributors](#contributors)
 - [License](#license)
@@ -169,7 +167,7 @@ usage: ffmpeg-quality-metrics [-h] [-n] [-v] [-p] [-k] [--tmp-dir TMP_DIR]
                               [-r FRAMERATE] [--dist-delay DIST_DELAY] [-t THREADS]
                               [--num-frames NUM_FRAMES] [--start-offset START_OFFSET]
                               [--ffmpeg-path FFMPEG_PATH] [-o OUTPUT_FILE] [-of {json,csv}]
-                              [--no-summary] [--gui] [--gui-host GUI_HOST] [--gui-port GUI_PORT]
+                              [--no-summary] [--gui] [--html HTML]
                               [--vmaf-model-path VMAF_MODEL_PATH]
                               [--vmaf-model-params VMAF_MODEL_PARAMS [VMAF_MODEL_PARAMS ...]]
                               [--vmaf-threads VMAF_THREADS] [--vmaf-subsample VMAF_SUBSAMPLE]
@@ -222,11 +220,10 @@ Output options:
   -of, --output-format {json,csv}       Output format for the metrics (default: json)
   --no-summary                          Do not print a summary of the global stats to stderr after
                                         the calculation (default: False)
-  --gui                                 Open interactive GUI dashboard after computing metrics
-                                        (requires 'gui' extra: pip install 'ffmpeg-quality-
-                                        metrics[gui]') (default: False)
-  --gui-host GUI_HOST                   Host address for the GUI dashboard (default: 127.0.0.1)
-  --gui-port GUI_PORT                   Port for the GUI dashboard (default: 8050)
+  --gui                                 Open an interactive HTML report in the default browser
+                                        (default: False)
+  --html HTML                           Save a self-contained HTML report alongside JSON or CSV
+                                        output (default: None)
 
 VMAF options:
   --vmaf-model-path VMAF_MODEL_PATH     Use a specific VMAF model file. If none is chosen, picks a
@@ -589,75 +586,38 @@ As there is no tidy way to represent global data in the same CSV file, you can u
 
 ## GUI Visualization
 
-This tool includes an optional interactive dashboard powered by Plotly Dash for visualizing quality metrics in the browser.
-
-<img alt="GUI screenshot" src="gui.png" width=500 />
-
-### Installation
-
-To use the GUI features, you need to install the optional `gui` dependencies.
-
-Using [uvx](https://docs.astral.sh/uv/guides/tools/) (recommended, no installation needed), you can run it directly:
-
-```bash
-# Run with GUI after calculation
-uvx 'ffmpeg-quality-metrics[gui]' ffmpeg-quality-metrics dist.mp4 ref.mp4 --gui
-
-# Or use the standalone viewer
-uvx --from 'ffmpeg-quality-metrics[gui]' ffmpeg-quality-metrics-gui output.json
-```
-
-Or, if you've already installed the package as a local dependency, add the GUI extra dependencies:
-
-```bash
-# With uv
-uv add 'ffmpeg-quality-metrics[gui]'
-
-# Or with pip
-pip install 'ffmpeg-quality-metrics[gui]'
-```
-
-### Interactive Dashboard
-
-After calculating metrics, you can launch an interactive dashboard with the `--gui` flag:
+Use `--gui` to open an interactive report in your default browser after calculating metrics.
 
 ```bash
 ffmpeg-quality-metrics dist.mp4 ref.mp4 --gui
 ```
 
-This will:
+The report shows the average scores for each clip above the per-frame charts. Drag across a chart to zoom in and double-click to reset. The other tabs show individual components, distributions, summary statistics and a sortable per-frame table. You can filter the table and export the matching rows as CSV.
 
-1. Calculate the quality metrics as usual
-2. Save the output (if `--output-file` is specified, otherwise will be kept in memory)
-3. Open an interactive dashboard in your browser at `http://127.0.0.1:8050`
+<img alt="Average scores and per-frame charts for two encodes" src="gui.png" width="800" />
 
-You can customize the host and port if needed:
+To save a report for later or share it, use `--html`. The HTML file includes the metrics and [uPlot](https://github.com/leeoniya/uPlot) charts. Anyone with a browser can open it offline without installing Python or FFmpeg or having access to the videos.
 
 ```bash
-ffmpeg-quality-metrics dist.mp4 ref.mp4 --gui --gui-host 0.0.0.0 --gui-port 8080
+ffmpeg-quality-metrics dist.mp4 ref.mp4 -o results.json --html report.html
 ```
 
-The dashboard includes:
+The JSON or CSV output still goes to stdout unless you specify `-o`. Combine `--gui` and `--html` to open the saved report. With `--gui` alone, the command writes the report to the system temporary directory and prints its path to stderr. You can delete the file when you're done.
 
-- separate line charts for each primary metric (PSNR, SSIM, VMAF) with appropriate scales
-- per-component breakdowns (Y/U/V planes, VIF scales)
-- metric distributions
-- statistics tables
-- sortable table with all per-frame data
-
-You can also visualize previously saved metrics files using the standalone viewer:
+To view existing JSON or CSV results, pass one or more files to `ffmpeg-quality-metrics-gui`. Supply `--framerate` to enable the time axis for saved results.
 
 ```bash
-ffmpeg-quality-metrics-gui output.json
+ffmpeg-quality-metrics-gui results.json
+ffmpeg-quality-metrics-gui first.json second.csv --framerate 25
 ```
 
-The GUI viewer supports loading multiple metrics files for side-by-side comparison:
+On a remote machine, use `--html` to save a comparison without opening a browser, then copy the file to your computer.
 
 ```bash
-ffmpeg-quality-metrics-gui file1.json file2.json file3.json
+ffmpeg-quality-metrics-gui first.json second.csv --html comparison.html
 ```
 
-When multiple clips are loaded, the dashboard provides a distinct color for each clip.
+The viewer runs without a web server or extra Python dependencies. The former `--gui-host`, `--gui-port`, `--host` and `--port` options are deprecated and ignored.
 
 ## API
 

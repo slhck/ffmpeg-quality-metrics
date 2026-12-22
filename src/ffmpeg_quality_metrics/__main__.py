@@ -8,6 +8,7 @@ import argparse
 import logging
 import sys
 import traceback
+from pathlib import Path
 
 from .__init__ import __version__ as version
 from .ffmpeg_quality_metrics import (
@@ -169,22 +170,15 @@ def main() -> None:
     output_opts.add_argument(
         "--gui",
         action="store_true",
-        help="Open interactive GUI dashboard after computing metrics (requires 'gui' extra: pip install 'ffmpeg-quality-metrics[gui]')",
+        help="Open an interactive HTML report in the default browser",
     )
-
     output_opts.add_argument(
-        "--gui-host",
-        type=str,
-        default="127.0.0.1",
-        help="Host address for the GUI dashboard",
+        "--html",
+        type=Path,
+        help="Save a self-contained HTML report alongside JSON or CSV output",
     )
-
-    output_opts.add_argument(
-        "--gui-port",
-        type=int,
-        default=8050,
-        help="Port for the GUI dashboard",
-    )
+    output_opts.add_argument("--gui-host", help=argparse.SUPPRESS)
+    output_opts.add_argument("--gui-port", type=int, help=argparse.SUPPRESS)
 
     vmaf_opts = parser.add_argument_group("VMAF options")
 
@@ -246,6 +240,17 @@ def main() -> None:
     cli_args = parser.parse_args()
 
     setup_logger(logging.DEBUG if cli_args.verbose else logging.INFO)
+
+    if cli_args.gui_host is not None or cli_args.gui_port is not None:
+        logger.warning(
+            "--gui-host and --gui-port are deprecated and ignored. Use --html to save a report for remote viewing."
+        )
+    if cli_args.html and any(
+        cli_args.html.resolve() == Path(path).resolve()
+        for path in (cli_args.dist, cli_args.ref, cli_args.output_file)
+        if path
+    ):
+        parser.error("--html must differ from the input files and --output-file")
 
     try:
         ffqm = FfmpegQualityMetrics(
@@ -310,43 +315,17 @@ def main() -> None:
     if not cli_args.no_summary:
         logger.info(ffqm.get_summary())
 
-    # Launch GUI if requested
-    if cli_args.gui:
+    if cli_args.gui or cli_args.html:
+        from .gui import make_clip, write_report
+
         try:
-            from .gui import MetricsData, MultiClipData, run_dashboard
-
-            logger.info("Launching interactive dashboard...")
-
-            # Get framerate for time axis
-            ref_framerate, _ = ffqm._get_framerates()
-
-            # Create MetricsData object from results
-            gui_data = MetricsData(
-                metrics=ffqm.data,  # type: ignore
-                global_stats=ffqm.get_global_stats(),  # type: ignore
-                input_file_dist=cli_args.dist,
-                input_file_ref=cli_args.ref,
-                framerate=ref_framerate,
+            fps = ffqm.framerate or (
+                ffqm.input_info[0]["framerate"] if ffqm.input_info else None
             )
-
-            # Wrap in MultiClipData for dashboard
-            multi_clip_data = MultiClipData(clips=[gui_data])
-
-            run_dashboard(
-                multi_clip_data,
-                host=cli_args.gui_host,
-                port=cli_args.gui_port,
-                debug=cli_args.verbose,
-            )
-        except ImportError:
-            logger.error(
-                "GUI dependencies not installed. Install with: pip install 'ffmpeg-quality-metrics[gui]'"
-            )
-            sys.exit(1)
+            clip = make_clip(cli_args.dist, ffqm.data, ffqm.global_stats)
+            write_report([clip], fps, cli_args.html, open_browser=cli_args.gui)
         except Exception as e:
-            logger.error(f"Error launching GUI: {e}")
-            if cli_args.verbose:
-                traceback.print_exc()
+            logger.error("Could not create report: %s", e, exc_info=cli_args.verbose)
             sys.exit(1)
 
 

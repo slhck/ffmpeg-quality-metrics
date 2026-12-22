@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FFmpeg Quality Metrics</title>
+  <style>$styles</style>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <img src="data:image/png;base64,$logo" width="40" height="40" alt="">
+      <h1>FFmpeg Quality Metrics</h1>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript to view the interactive charts and tables.</noscript>
+    <h2>Average scores</h2>
+    <section class="panel scroll" id="summary"></section>
+    <nav aria-label="Report views">
+      <button aria-pressed="true">Overview</button>
+      <button>Components</button>
+      <button>Distributions</button>
+      <button>Statistics</button>
+      <button>Data table</button>
+    </nav>
+    <div class="row" id="controls">
+      <span>Drag to zoom in. Double-click to reset.</span>
+      <label id="axis">X-axis
+        <select><option>Frame</option><option>Time (s)</option></select>
+      </label>
+    </div>
+    <div id="content"></div>
+  </main>
+  <script type="application/json" id="results">$data</script>
+  <script>/*
+$license
+*/
+$uplot</script>
+  <script>$viewer</script>
+</body>
+</html>
