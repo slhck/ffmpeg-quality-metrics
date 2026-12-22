@@ -397,14 +397,22 @@ class TestMetrics:
         # Should get 2 frames (frames 2 and 3 from original)
         assert len(f.data["psnr"]) == 2
 
-    def test_start_offset_invalid_frame_values(self):
-        for bad in ("f:-1", "f:nan", "f:inf", "f:-inf"):
-            f = ffqm(REF, DIST, start_offset=bad)
-            with pytest.raises(FfmpegQualityMetricsError):
-                f._parse_start_offset(25.0)
-        f = ffqm(REF, DIST, start_offset="f:10")
-        with pytest.raises(FfmpegQualityMetricsError):
-            f._parse_start_offset(0.0)
+    @pytest.mark.parametrize("offset", ["f:-1", "f:nan", "f:inf", "f:-inf"])
+    def test_start_offset_invalid_frame_values(self, offset):
+        f = ffqm(REF, DIST, start_offset=offset, framerate=25)
+        with pytest.raises(FfmpegQualityMetricsError, match="Invalid frame number"):
+            f.calculate(["psnr"])
+
+    @pytest.mark.parametrize("rate", [0, -1, float("nan"), float("inf"), float("-inf")])
+    def test_start_offset_invalid_framerate(self, rate):
+        f = ffqm(REF, DIST, start_offset="f:1", framerate=rate)
+        with pytest.raises(FfmpegQualityMetricsError, match="Invalid framerate"):
+            f.calculate(["psnr"])
+
+    def test_start_offset_timestamp_overflow(self):
+        f = ffqm(REF, DIST, start_offset="f:1e308", framerate=0.5)
+        with pytest.raises(FfmpegQualityMetricsError, match="timestamp"):
+            f.calculate(["psnr"])
 
     def test_start_offset_with_num_frames(self):
         # Test combining start_offset with num_frames

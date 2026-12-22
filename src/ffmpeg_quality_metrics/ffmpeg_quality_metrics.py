@@ -645,6 +645,10 @@ class FfmpegQualityMetrics:
                     f"Invalid framerate for frame-based start_offset: {framerate}"
                 )
             timestamp = frame_num / framerate
+            if not math.isfinite(timestamp):
+                raise FfmpegQualityMetricsError(
+                    f"Non-finite timestamp for start_offset: {self.start_offset} at {framerate} fps"
+                )
             return str(timestamp)
 
         # Otherwise, assume it's a timestamp string (e.g., "00:00:10" or "10.5")
@@ -1052,7 +1056,11 @@ class FfmpegQualityMetrics:
         Returns:
             Union[str, None]: The output of ffmpeg's stderr
         """
-        if not self.framerate:
+        # Preserve automatic rate detection for -r 0 without a seek, but pass
+        # an explicit zero to the offset parser for validation when seeking.
+        if self.framerate is None or (
+            self.framerate == 0 and self.start_offset is None
+        ):
             ref_framerate, dist_framerate = self._get_framerates()
         else:
             ref_framerate = self.framerate
