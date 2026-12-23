@@ -423,7 +423,9 @@ class TestMetrics:
 
         yuv_file = tmp_path / "clip.YUV"
         yuv_file.write_bytes(b"")
-        with pytest.raises(FfmpegQualityMetricsError, match="YUV files are not supported"):
+        with pytest.raises(
+            FfmpegQualityMetricsError, match="YUV files are not supported"
+        ):
             ffqm(yuv_file, Path(DIST))
 
     def test_start_offset_with_num_frames(self):
