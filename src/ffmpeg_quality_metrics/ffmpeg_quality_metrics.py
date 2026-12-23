@@ -182,8 +182,8 @@ class FfmpegQualityMetrics:
 
     def __init__(
         self,
-        ref: str,
-        dist: str,
+        ref: Union[str, os.PathLike[str]],
+        dist: Union[str, os.PathLike[str]],
         scaling_algorithm: str = DEFAULT_SCALER,
         framerate: Union[float, None] = None,
         dist_delay: float = 0,
