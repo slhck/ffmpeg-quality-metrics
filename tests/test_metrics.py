@@ -414,6 +414,18 @@ class TestMetrics:
         with pytest.raises(FfmpegQualityMetricsError, match="timestamp"):
             f.calculate(["psnr"])
 
+    def test_pathlib_inputs_and_uppercase_yuv_rejection(self, tmp_path):
+        from pathlib import Path
+
+        f = ffqm(Path(REF), Path(DIST))
+        assert f.ref == REF
+        assert f.dist == DIST
+
+        yuv_file = tmp_path / "clip.YUV"
+        yuv_file.write_bytes(b"")
+        with pytest.raises(FfmpegQualityMetricsError, match="YUV files are not supported"):
+            ffqm(yuv_file, Path(DIST))
+
     def test_start_offset_with_num_frames(self):
         # Test combining start_offset with num_frames
         f = ffqm(REF, DIST, start_offset="0.04", num_frames=1)
