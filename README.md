@@ -565,6 +565,8 @@ The JSON output will include a key for each metric, and the value will be a list
 
 For instance, PSNR and SSIM output averages as well as per-component metrics. VMAF outputs different metrics depending on the enabled features.
 
+Non-finite frame values, such as PSNR for identical frames, are written as `null` in JSON.
+
 The `global` key contains global statistics for each metric and its submetrics.
 
 See the [`example.json`](test/example.json) file for an example of the output.

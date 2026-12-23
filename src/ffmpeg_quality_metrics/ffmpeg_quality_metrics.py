@@ -1395,6 +1395,9 @@ class FfmpegQualityMetrics:
         """
         Return the results as JSON string
 
+        Frame values that JSON cannot represent (NaN and infinities) are
+        written as null. The in-memory metrics are unchanged.
+
         Returns:
             str: The JSON string
         """
@@ -1403,9 +1406,15 @@ class FfmpegQualityMetrics:
             metric_data = self.data[key]
             if len(metric_data) == 0:
                 continue
-            ret[key] = metric_data
+            ret[key] = [
+                {
+                    name: value if math.isfinite(value) else None
+                    for name, value in frame.items()
+                }
+                for frame in metric_data
+            ]
         ret["global"] = self.get_global_stats()
         ret["input_file_dist"] = self.dist
         ret["input_file_ref"] = self.ref
 
-        return json.dumps(ret, indent=4)
+        return json.dumps(ret, indent=4, allow_nan=False)
