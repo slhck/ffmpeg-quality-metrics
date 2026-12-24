@@ -1,3 +1,12 @@
+## [3.15.2] - 2026-12-24
+
+### 🐛 Bug Fixes
+
+- *(deps)* Update filelock to patched version
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.15.2
 ## [3.15.1] - 2026-12-24
 
 ### 🐛 Bug Fixes
