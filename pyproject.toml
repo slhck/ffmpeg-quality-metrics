@@ -42,7 +42,8 @@ ffmpeg-quality-metrics-gui = "ffmpeg_quality_metrics.gui_main:main"
 dev = [
     "pytest>=9.0.3,<10",
     "ruff>=0.12.11",
-    "pre-commit>=3.5.0",
+    # filelock (via virtualenv) has no patched release for Python 3.10
+    "pre-commit>=3.5.0; python_version >= '3.11'",
     "pdoc>=16.0.0",
     "ty>=0.0.24",
 ]
