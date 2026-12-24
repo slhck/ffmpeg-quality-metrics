@@ -76,6 +76,31 @@ def test_no_summary():
     json.loads(result.stdout)
 
 
+def test_identical_videos_emit_strict_psnr_json():
+    def reject_nonfinite(value):
+        raise ValueError(f"Invalid JSON number: {value}")
+
+    result = subprocess.run(
+        [
+            "python3",
+            "-m",
+            "ffmpeg_quality_metrics",
+            "tests/ref-1280x720.mkv",
+            "tests/ref-1280x720.mkv",
+            "-m",
+            "psnr",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    data = json.loads(result.stdout, parse_constant=reject_nonfinite)
+    assert data["psnr"]
+    assert all(frame["psnr_avg"] is None for frame in data["psnr"])
+    assert all(frame["mse_avg"] == 0.0 for frame in data["psnr"])
+
+
 def test_invalid_ffmpeg_path():
     result = subprocess.run(
         [
