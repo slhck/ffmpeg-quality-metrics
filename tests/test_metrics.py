@@ -714,3 +714,49 @@ def test_default_vmaf_model_path_falls_back_when_brew_dir_lacks_model(
     brew_model = brew_model_dir / "vmaf_v0.6.1.json"
     brew_model.write_text("{}")
     assert ffqm.get_default_vmaf_model_path() == str(brew_model)
+
+
+def test_probe_input_skips_nonfinite_or_negative_stream_duration(monkeypatch):
+    payload = json.dumps(
+        {
+            "streams": [
+                {
+                    "width": 1280,
+                    "height": 720,
+                    "r_frame_rate": "25/1",
+                    "duration": "nan",
+                }
+            ],
+            "format": {"duration": "1.25"},
+        }
+    )
+    monkeypatch.setattr(metrics_module, "run_command", lambda _cmd: (payload, ""))
+    info = ffqm.probe_input(REF)
+    assert info["duration"] == pytest.approx(1.25)
+
+    payload_neg = json.dumps(
+        {
+            "streams": [{"width": 320, "height": 240, "duration": "-2.0"}],
+            "format": {"duration": "inf"},
+        }
+    )
+    monkeypatch.setattr(metrics_module, "run_command", lambda _cmd: (payload_neg, ""))
+    assert ffqm.probe_input(REF)["duration"] is None
+
+
+def test_read_psnr_and_ssim_temp_files_skip_blank_lines_and_extra_spaces(tmp_path):
+    f = ffqm(REF, DIST, tmp_dir=str(tmp_path))
+    with open(f.temp_files["psnr"], "w") as fp:
+        fp.write(
+            "\n  n:1  mse_avg:1.0   psnr_avg:48.131\n\n"
+            "n:2 mse_avg:2.0 psnr_avg:45.120\n"
+        )
+    with open(f.temp_files["ssim"], "w") as fp:
+        fp.write(
+            "\n  n:1  Y:0.95  All:0.96 (13.979400)\n\nn:2 Y:0.94 All:0.95 (13.010300)\n"
+        )
+    f._read_psnr_temp_file()
+    f._read_ssim_temp_file()
+    assert [row["n"] for row in f.data["psnr"]] == [1, 2]
+    assert [row["n"] for row in f.data["ssim"]] == [1, 2]
+    assert f.data["ssim"][0]["ssim_avg"] == pytest.approx(0.96)

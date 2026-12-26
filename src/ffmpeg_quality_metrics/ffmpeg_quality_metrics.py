@@ -480,10 +480,12 @@ class FfmpegQualityMetrics:
             probe_data.get("format", {}).get("duration"),
         ):
             try:
-                duration = float(value)
-                break
+                parsed = float(value)
             except (TypeError, ValueError):
                 continue
+            if math.isfinite(parsed) and parsed >= 0:
+                duration = parsed
+                break
 
         try:
             nb_frames = int(stream["nb_frames"])
@@ -1170,7 +1172,9 @@ class FfmpegQualityMetrics:
             lines = in_psnr.readlines()
             for line in lines:
                 line = line.strip()
-                fields = line.split(" ")
+                if not line:
+                    continue
+                fields = line.split()
                 frame_data = {}
                 for field in fields:
                     k, v = field.split(":")
@@ -1185,8 +1189,10 @@ class FfmpegQualityMetrics:
             # n:1 Y:0.937213 U:0.961733 V:0.945788 All:0.948245 (12.860441)\n
             lines = in_ssim.readlines()
             for line in lines:
-                line = line.strip().split(" (")[0]  # remove excess
-                fields = line.split(" ")
+                line = line.strip().split(" (")[0].strip()  # remove excess
+                if not line:
+                    continue
+                fields = line.split()
                 frame_data = {}
                 for field in fields:
                     k, v = field.split(":")
