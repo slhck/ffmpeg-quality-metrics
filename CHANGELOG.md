@@ -1,3 +1,17 @@
+## [3.15.4] - 2026-12-27
+
+### 🐛 Bug Fixes
+
+- *(metrics)* Escape temporary paths in log filters (#109)
+
+### 📚 Documentation
+
+- *(contributors)* Credit 42potatohead for code and tests
+
+### ⚙️ Miscellaneous Tasks
+
+- *(ci)* Restrict workflow permissions and pin actions
+- *(release)* Bump version to 3.15.4
 ## [3.15.3] - 2026-12-27
 
 ### 🐛 Bug Fixes
