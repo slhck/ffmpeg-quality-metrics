@@ -1,3 +1,13 @@
+## [3.15.3] - 2026-12-27
+
+### 🐛 Bug Fixes
+
+- *(metrics)* Skip invalid durations and blank log lines (#107)
+- *(ssim)* Accept tabs before the dB value
+
+### ⚙️ Miscellaneous Tasks
+
+- Bump version to 3.15.3
 ## [3.15.2] - 2026-12-24
 
 ### 🐛 Bug Fixes
