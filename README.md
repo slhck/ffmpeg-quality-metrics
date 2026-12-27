@@ -5,7 +5,7 @@
 </p>
 
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[![All Contributors](https://img.shields.io/badge/all_contributors-11-orange.svg?style=flat-square)](#contributors-)
+[![All Contributors](https://img.shields.io/badge/all_contributors-12-orange.svg?style=flat-square)](#contributors-)
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 
 [![PyPI version](https://img.shields.io/pypi/v/ffmpeg-quality-metrics.svg)](https://pypi.org/project/ffmpeg-quality-metrics)
@@ -681,6 +681,7 @@ For more usage please read [the docs](https://htmlpreview.github.io/?https://git
       <td align="center" valign="top" width="14.28%"><a href="https://roguekernel.com/"><img src="https://avatars.githubusercontent.com/u/263956334?v=4&size=100" width="100px" height="100px" alt="Rogue Kernel"/><br /><sub><b>Rogue Kernel</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=RogueKernel" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/davidlindero"><img src="https://avatars.githubusercontent.com/u/5320473?v=4&size=100" width="100px" height="100px" alt="David Lindero"/><br /><sub><b>David Lindero</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=davidlindero" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/vefose"><img src="https://avatars.githubusercontent.com/u/322361162?v=4&size=100" width="100px" height="100px" alt="vefose"/><br /><sub><b>vefose</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=vefose" title="Code">💻</a> <a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=vefose" title="Tests">⚠️</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/42potatohead"><img src="https://avatars.githubusercontent.com/u/169598957?v=4&size=100" width="100px" height="100px" alt="Zaid Abu Baker"/><br /><sub><b>Zaid Abu Baker</b></sub></a><br /><a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=42potatohead" title="Code">💻</a> <a href="https://github.com/slhck/ffmpeg-quality-metrics/commits?author=42potatohead" title="Tests">⚠️</a></td>
     </tr>
   </tbody>
 </table>
