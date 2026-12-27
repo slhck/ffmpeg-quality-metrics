@@ -613,6 +613,36 @@ def test_special_characters_in_input_filenames(tmp_path):
     assert len(ret["psnr"]) > 0
 
 
+@pytest.mark.parametrize(
+    "directory",
+    [
+        "O'Brien [review], draft;1",
+        pytest.param(
+            "colon:back\\slash",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="POSIX-only path characters"
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("metrics", [["ssim", "psnr"], ["vmaf"]])
+def test_special_characters_in_temp_directory(tmp_path, directory, metrics):
+    """Metric log files use the exact requested directory, including metacharacters."""
+    target = tmp_path / directory
+    f = ffqm(REF, DIST, tmp_dir=str(target), keep_tmp_files=True)
+    if "vmaf" in metrics and "libvmaf" not in f.available_filters:
+        pytest.skip("FFmpeg build does not have libvmaf")
+
+    data = f.calculate(metrics=metrics)
+    assert set(data) == set(metrics)
+    for metric in metrics:
+        assert [frame["n"] for frame in data[metric]] == [1, 2, 3]
+        log_path = f.temp_files[f.METRIC_TO_FILTER_MAP[metric]]
+        assert os.path.isfile(log_path)
+        assert os.path.dirname(log_path) == str(target)
+        assert os.path.getsize(log_path) > 0
+
+
 def test_instances_use_distinct_temp_files():
     """Two instances on the same input basenames should not collide on temp log paths."""
     a = ffqm(REF, DIST)

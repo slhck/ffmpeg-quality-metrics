@@ -45,6 +45,20 @@ def win_vmaf_model_path_check(path: str) -> str:
     return path
 
 
+def escape_filter_path(path: str) -> str:
+    """Escape a path for FFmpeg's filter-option parser (not the filtergraph)."""
+    if IS_WIN:
+        path = path.replace("\\", "/")
+    return "".join(
+        f"\\{char}" if char in "\\':" or char.isspace() else char for char in path
+    )
+
+
+def quote_filtergraph_arg(value: str) -> str:
+    """Quote an option string for FFmpeg's filtergraph parser."""
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
 def has_brew() -> bool:
     """
     Check if the user has Homebrew installed

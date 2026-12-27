@@ -20,12 +20,13 @@ from tqdm import tqdm
 from statistics import median, pstdev, mean
 
 from .utils import (
+    escape_filter_path,
     ffmpeg_is_from_brew,
     get_ffprobe_path,
     has_brew,
+    quote_filtergraph_arg,
     quoted_cmd,
     run_command,
-    win_path_check,
     win_vmaf_model_path_check,
 )
 
@@ -679,13 +680,12 @@ class FfmpegQualityMetrics:
         framesync_opts = "shortest=1:repeatlast=0"
 
         if filter_name in ["ssim", "psnr"]:
-            return (
-                f"{filter_name}='{win_path_check(self.temp_files[filter_name])}'"
-                f":{framesync_opts}"
-            )
+            path = escape_filter_path(self.temp_files[filter_name])
+            opts = f"stats_file={path}:{framesync_opts}"
+            return f"{filter_name}={quote_filtergraph_arg(opts)}"
         elif filter_name == "libvmaf":
             vmaf_filter = "libvmaf_cuda" if self.vmaf_cuda else filter_name
-            return f"{vmaf_filter}='{self._get_libvmaf_filter_opts()}'"
+            return f"{vmaf_filter}={quote_filtergraph_arg(self._get_libvmaf_filter_opts())}"
         elif filter_name == "vif":
             return f"vif={framesync_opts},metadata=mode=print"
         elif filter_name == "msad":
@@ -897,7 +897,7 @@ class FfmpegQualityMetrics:
 
         vmaf_opts: Dict[str, str] = {
             "model": all_model_params_str,
-            "log_path": win_path_check(self.temp_files["libvmaf"]),
+            "log_path": escape_filter_path(self.temp_files["libvmaf"]),
             "log_fmt": "json",
             "n_threads": str(self.vmaf_options["n_threads"]),
             "n_subsample": str(self.vmaf_options["n_subsample"]),
