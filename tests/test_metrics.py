@@ -753,7 +753,7 @@ def test_read_psnr_and_ssim_temp_files_skip_blank_lines_and_extra_spaces(tmp_pat
         )
     with open(f.temp_files["ssim"], "w") as fp:
         fp.write(
-            "\n  n:1  Y:0.95  All:0.96 (13.979400)\n\nn:2 Y:0.94 All:0.95 (13.010300)\n"
+            "\n  n:1  Y:0.95  All:0.96 (13.979400)\n\nn:2 Y:0.94 All:0.95\t(13.010300)\n"
         )
     f._read_psnr_temp_file()
     f._read_ssim_temp_file()

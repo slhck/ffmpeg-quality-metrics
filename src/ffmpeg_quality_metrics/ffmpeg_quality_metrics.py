@@ -1189,10 +1189,10 @@ class FfmpegQualityMetrics:
             # n:1 Y:0.937213 U:0.961733 V:0.945788 All:0.948245 (12.860441)\n
             lines = in_ssim.readlines()
             for line in lines:
-                line = line.strip().split(" (")[0].strip()  # remove excess
-                if not line:
+                # Ignore the trailing dB value regardless of the preceding whitespace.
+                fields = line.partition("(")[0].split()
+                if not fields:
                     continue
-                fields = line.split()
                 frame_data = {}
                 for field in fields:
                     k, v = field.split(":")
