@@ -153,3 +153,26 @@ def test_bad_input(tmp_path, filename, contents):
     path.write_text(contents, encoding="utf-8")
     with pytest.raises(ValueError):
         gui.load_clip(path)
+
+
+def test_standalone_html_protects_saved_results(tmp_path):
+    original = Path("tests/example.json").read_bytes()
+    scores = tmp_path / "scores.json"
+    scores.write_bytes(original)
+    report = tmp_path / "report.html"
+    report.hardlink_to(scores)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ffmpeg_quality_metrics.gui_main",
+            scores,
+            "--html",
+            report,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert scores.read_bytes() == original
+    assert result.returncode == 2
+    assert "--html must differ from the input files" in result.stderr
