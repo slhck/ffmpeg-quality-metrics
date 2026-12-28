@@ -1,7 +1,11 @@
+import json
 import os
 import subprocess
+import sys
 import tempfile
-import json
+from pathlib import Path
+
+import pytest
 
 
 def test_output_file():
@@ -37,7 +41,7 @@ def test_output_file():
             os.remove(output_file)
 
 
-def _run_cli(*args):
+def _run_cli(*args, check=True):
     return subprocess.run(
         [
             "python3",
@@ -52,7 +56,7 @@ def _run_cli(*args):
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=check,
     )
 
 
@@ -119,3 +123,59 @@ def test_invalid_ffmpeg_path():
     assert "Traceback" not in result.stderr
     assert len(result.stderr.strip().splitlines()) == 1
     assert "Could not run ffmpeg at '/nonexistent/ffmpeg'" in result.stderr
+
+
+@pytest.mark.parametrize("option", ["--output-file", "--html"])
+@pytest.mark.parametrize("alias", ["direct", "relative", "symlink", "hardlink", "case"])
+def test_protect_input_files(tmp_path, option, alias):
+    dist = tmp_path / "dist.mkv"
+    ref = tmp_path / "ref.mkv"
+    original = Path("tests/dist-854x480.mkv").read_bytes()
+    dist.write_bytes(original)
+    ref.write_bytes(original)
+    output = tmp_path / "results"
+    if alias == "direct":
+        output = dist
+    elif alias == "relative":
+        output = Path(os.path.relpath(ref))
+    elif alias == "symlink":
+        output.symlink_to(dist)
+    elif alias == "hardlink":
+        output.hardlink_to(ref)
+    else:
+        output = tmp_path / "DIST.mkv"
+        if not output.exists():
+            pytest.skip("Case-sensitive filesystem")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "ffmpeg_quality_metrics", dist, ref, option, output],
+        capture_output=True,
+        text=True,
+    )
+    assert dist.read_bytes() == ref.read_bytes() == original
+    assert result.returncode == 2
+    assert f"{option} must differ from the input files" in result.stderr
+
+
+@pytest.mark.parametrize("alias", ["direct", "hardlink", "case"])
+def test_distinct_report_outputs(tmp_path, alias):
+    scores = tmp_path / "scores.json"
+    report = scores
+    if alias == "hardlink":
+        scores.write_text("original")
+        report = tmp_path / "report.html"
+        report.hardlink_to(scores)
+    elif alias == "case":
+        if not tmp_path.with_name(tmp_path.name.swapcase()).exists():
+            pytest.skip("Case-sensitive filesystem")
+        report = tmp_path / "SCORES.JSON"
+
+    result = _run_cli("-o", scores, "--html", report, check=False)
+    assert result.returncode == 2
+    assert "--html must differ" in result.stderr
+    if alias == "hardlink":
+        assert scores.read_text() == "original"
+    elif alias == "case" and scores.exists():
+        assert "psnr" in json.loads(scores.read_text())
+    else:
+        assert not scores.exists()

@@ -6,6 +6,7 @@ import logging
 import os
 import shlex
 import subprocess
+from pathlib import Path
 from platform import system
 from shutil import which
 from typing import List, Tuple
@@ -13,6 +14,15 @@ from typing import List, Tuple
 IS_WIN = system() in ["Windows", "cli"]
 
 logger = logging.getLogger("ffmpeg-quality-metrics")
+
+
+def same_file(first: str | Path, second: str | Path) -> bool:
+    """Compare file identities, including hard links and case aliases."""
+    try:
+        return os.path.samefile(first, second)
+    except FileNotFoundError:
+        # Either output may not exist yet.
+        return Path(first).resolve() == Path(second).resolve()
 
 
 def win_path_check(path: str) -> str:

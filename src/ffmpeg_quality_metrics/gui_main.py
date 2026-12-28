@@ -7,6 +7,7 @@ from pathlib import Path
 from . import __version__
 from .__main__ import setup_logger
 from .gui import load_clip, write_report
+from .utils import same_file
 
 logger = logging.getLogger("ffmpeg-quality-metrics")
 
@@ -32,9 +33,7 @@ def main() -> None:
         logger.warning(
             "--host and --port are deprecated and ignored. Use --html to save a report for remote viewing."
         )
-    if args.html and args.html.resolve() in [
-        path.resolve() for path in args.input_files
-    ]:
+    if args.html and any(same_file(args.html, path) for path in args.input_files):
         parser.error("--html must differ from the input files")
     try:
         clips = [load_clip(path) for path in args.input_files]

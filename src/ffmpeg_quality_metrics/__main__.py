@@ -17,6 +17,7 @@ from .ffmpeg_quality_metrics import (
     VmafOptions,
 )
 from .log import CustomLogFormatter
+from .utils import same_file
 
 logger = logging.getLogger("ffmpeg-quality-metrics")
 
@@ -245,9 +246,14 @@ def main() -> None:
         logger.warning(
             "--gui-host and --gui-port are deprecated and ignored. Use --html to save a report for remote viewing."
         )
+    inputs = (cli_args.dist, cli_args.ref)
+    if cli_args.output_file and any(
+        same_file(cli_args.output_file, path) for path in inputs
+    ):
+        parser.error("--output-file must differ from the input files")
     if cli_args.html and any(
-        cli_args.html.resolve() == Path(path).resolve()
-        for path in (cli_args.dist, cli_args.ref, cli_args.output_file)
+        same_file(cli_args.html, path)
+        for path in (*inputs, cli_args.output_file)
         if path
     ):
         parser.error("--html must differ from the input files and --output-file")
@@ -309,6 +315,9 @@ def main() -> None:
         except Exception as e:
             logger.error(f"Could not write to output file: {e}")
             sys.exit(1)
+        # Creating the first output can reveal a case alias on macOS.
+        if cli_args.html and same_file(cli_args.html, cli_args.output_file):
+            parser.error("--html must differ from --output-file")
     else:
         print(output_data)
 
