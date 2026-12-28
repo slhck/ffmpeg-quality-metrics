@@ -245,6 +245,11 @@ def main() -> None:
         logger.warning(
             "--gui-host and --gui-port are deprecated and ignored. Use --html to save a report for remote viewing."
         )
+    if cli_args.output_file and any(
+        Path(cli_args.output_file).resolve() == Path(path).resolve()
+        for path in (cli_args.dist, cli_args.ref)
+    ):
+        parser.error("--output-file must differ from the input files")
     if cli_args.html and any(
         cli_args.html.resolve() == Path(path).resolve()
         for path in (cli_args.dist, cli_args.ref, cli_args.output_file)
