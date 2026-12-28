@@ -1,5 +1,7 @@
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import json
 
@@ -119,3 +121,29 @@ def test_invalid_ffmpeg_path():
     assert "Traceback" not in result.stderr
     assert len(result.stderr.strip().splitlines()) == 1
     assert "Could not run ffmpeg at '/nonexistent/ffmpeg'" in result.stderr
+
+
+def test_output_file_must_not_overwrite_input(tmp_path):
+    dist = tmp_path / "dist.mkv"
+    shutil.copyfile("tests/dist-854x480.mkv", dist)
+    original = dist.read_bytes()
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ffmpeg_quality_metrics",
+            str(dist),
+            "tests/ref-1280x720.mkv",
+            "-m",
+            "psnr",
+            "-o",
+            str(dist),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "--output-file must differ from the input files" in result.stderr
+    assert dist.read_bytes() == original
