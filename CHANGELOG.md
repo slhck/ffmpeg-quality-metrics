@@ -1,3 +1,12 @@
+## [3.15.5] - 2026-12-28
+
+### 🐛 Bug Fixes
+
+- *(cli)* Prevent reports from overwriting inputs
+
+### ⚙️ Miscellaneous Tasks
+
+- *(release)* Bump version to 3.15.5
 ## [3.15.4] - 2026-12-27
 
 ### 🐛 Bug Fixes
