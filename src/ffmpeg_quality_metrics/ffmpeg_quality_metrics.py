@@ -1385,7 +1385,8 @@ class FfmpegQualityMetrics:
 
         # Generate CSV using StringIO and csv module
         output = StringIO()
-        writer = csv.writer(output)
+        # On Windows, "\n" is translated to "\r\n" when the text is written
+        writer = csv.writer(output, lineterminator="\n")
 
         # Write header
         writer.writerow(columns)

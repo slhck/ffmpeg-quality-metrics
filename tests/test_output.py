@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,32 @@ def test_output_file():
     finally:
         if os.path.exists(output_file):
             os.remove(output_file)
+
+
+def test_csv_output_file(tmp_path):
+    dist = tmp_path / "動画.mkv"
+    shutil.copy("tests/dist-854x480.mkv", dist)
+    output_file = tmp_path / "scores.csv"
+
+    subprocess.check_call(
+        [
+            "python3",
+            "-m",
+            "ffmpeg_quality_metrics",
+            str(dist),
+            "tests/ref-1280x720.mkv",
+            "-m",
+            "psnr",
+            "-of",
+            "csv",
+            "-o",
+            str(output_file),
+        ]
+    )
+
+    content = output_file.read_bytes()
+    assert b"\r\r\n" not in content
+    assert dist.name in content.decode("utf-8")
 
 
 def _run_cli(*args, check=True):
