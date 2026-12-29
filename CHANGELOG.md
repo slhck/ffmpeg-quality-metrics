@@ -1,3 +1,12 @@
+## [3.15.6] - 2026-12-29
+
+### 🐛 Bug Fixes
+
+- *(offset)* Preserve fractional frame rates (#117)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(release)* Bump version to 3.15.6
 ## [3.15.5] - 2026-12-28
 
 ### 🐛 Bug Fixes
