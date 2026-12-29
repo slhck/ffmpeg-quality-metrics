@@ -335,11 +335,11 @@ class FfmpegQualityMetrics:
     def get_framerate(input_file: str, ffmpeg_path: str = "ffmpeg") -> float:
         """Parse the FPS from the input file.
 
-        First parse it from the ffmpeg banner ("<n> fps"). Some container/codec
-        combinations (e.g. FFV1 in a .nut) do not print an fps token in the
-        banner (only "tbr"/"tbn"), so fall back to querying ffprobe for the
-        exact rational frame rate. ffprobe ships with ffmpeg, so this adds no
-        new dependency.
+        The FFmpeg banner rounds rates such as 24000/1001 to 23.98,
+        which accumulates frame-offset errors over long inputs. Refine
+        the banner's FPS using ffprobe's matching rational rate, keeping
+        the banner value if probing fails or reports a different rate.
+        When the banner has no FPS token, use ffprobe as a fallback.
 
         Args:
             input_file (str): Input file path
@@ -356,18 +356,20 @@ class FfmpegQualityMetrics:
         stdout, stderr = run_command(cmd, allow_error=True)
         video_line = re.compile(r"^\s*Stream #.*:\s*Video:")
         fps_pattern = re.compile(r"(?:^|[\s,])(\d+(?:\.\d+)?) fps\b")
+        banner_rate = None
         for line in (stderr + "\n" + stdout).splitlines():
             if video_line.search(line):
                 if match := fps_pattern.search(line):
-                    return float(match.group(1))
+                    banner_rate = float(match.group(1))
+                    break
 
-        # Fallback: the ffmpeg banner did not contain an "<n> fps" token (this
-        # happens for some container/codec combinations, e.g. FFV1 in .nut,
-        # which only report "tbr"/"tbn"). Query ffprobe for the exact rational
-        # frame rate instead of failing. Prefer r_frame_rate, then
-        # avg_frame_rate; skip missing/"0/0" values.
         ffprobe_path = get_ffprobe_path(ffmpeg_path)
-        for field in ("r_frame_rate", "avg_frame_rate"):
+        fields = (
+            ("avg_frame_rate", "r_frame_rate")
+            if banner_rate is not None
+            else ("r_frame_rate", "avg_frame_rate")
+        )
+        for field in fields:
             try:
                 stdout, _ = run_command(
                     [
@@ -394,7 +396,14 @@ class FfmpegQualityMetrics:
             except (ValueError, ZeroDivisionError):
                 continue
             if frac > 0:
-                return float(frac)
+                rate = float(frac)
+                # Only refine rounding, rather than replacing the banner's
+                # effective rate with an unrelated nominal/stream rate.
+                if banner_rate is None or abs(rate - banner_rate) <= 0.005:
+                    return rate
+
+        if banner_rate is not None:
+            return banner_rate
 
         raise FfmpegQualityMetricsError(f"could not parse FPS from file {input_file}!")
 
