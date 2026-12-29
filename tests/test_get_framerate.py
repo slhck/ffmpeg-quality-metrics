@@ -34,9 +34,9 @@ class TestGetFramerate:
         rate = ffqm.get_framerate(str(clip))
         assert rate == pytest.approx(24000 / 1001, abs=1e-9)
         f = ffqm(str(clip), str(clip), start_offset="f:100000", dry_run=True)
-        assert float(f._parse_start_offset(rate)) == pytest.approx(
-            100000 * 1001 / 24000, abs=1e-6
-        )
+        offset = f._parse_start_offset(rate)
+        assert offset is not None
+        assert float(offset) == pytest.approx(100000 * 1001 / 24000, abs=1e-6)
 
     def test_integer_rate(self):
         # A normal file still reports its nominal 25 fps.
