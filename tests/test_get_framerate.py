@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import subprocess
 
 import pytest
 
@@ -11,13 +12,38 @@ REF = os.path.join(os.path.dirname(__file__), "ref-1280x720.mkv")
 
 
 class TestGetFramerate:
-    def test_banner_path(self):
-        # A normal file whose ffmpeg banner contains an "<n> fps" token is
-        # parsed via the banner (the fallback is not needed).
+    def test_fractional_ntsc_rate_and_frame_offset(self, tmp_path):
+        clip = tmp_path / "ntsc.mkv"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=32x32:rate=24000/1001",
+                "-t",
+                "0.2",
+                "-c:v",
+                "ffv1",
+                str(clip),
+            ],
+            check=True,
+        )
+        rate = ffqm.get_framerate(str(clip))
+        assert rate == pytest.approx(24000 / 1001, abs=1e-9)
+        f = ffqm(str(clip), str(clip), start_offset="f:100000", dry_run=True)
+        assert float(f._parse_start_offset(rate)) == pytest.approx(
+            100000 * 1001 / 24000, abs=1e-6
+        )
+
+    def test_integer_rate(self):
+        # A normal file still reports its nominal 25 fps.
         fps = ffqm.get_framerate(REF)
         assert fps == pytest.approx(25, abs=0.01)
 
-    def test_ffprobe_fallback_when_banner_has_no_fps(self, monkeypatch):
+    def test_ffprobe_rate_when_banner_has_no_fps(self, monkeypatch):
         # Some container/codec combinations (e.g. FFV1 in .nut) make ffmpeg
         # print only "tbr"/"tbn" and no "<n> fps" token, so the banner regex
         # finds nothing. get_framerate must then fall back to ffprobe rather
@@ -38,6 +64,47 @@ class TestGetFramerate:
 
         fps = mod.FfmpegQualityMetrics.get_framerate("whatever.nut")
         assert fps == pytest.approx(30000 / 1001, abs=1e-6)
+
+    def test_banner_fallback_when_ffprobe_is_unavailable(self, monkeypatch):
+        import ffmpeg_quality_metrics.ffmpeg_quality_metrics as mod
+
+        def fake_run_command(cmd, dry_run=False, allow_error=False):
+            if os.path.basename(cmd[0]).startswith("ffprobe"):
+                raise FileNotFoundError("ffprobe")
+            return ("", "Stream #0:0: Video: h264, yuv420p, 320x240, 23.98 fps")
+
+        monkeypatch.setattr(mod, "run_command", fake_run_command)
+        assert mod.FfmpegQualityMetrics.get_framerate("video.mkv") == pytest.approx(
+            23.98
+        )
+
+    def test_preserves_banner_when_probe_rates_differ(self, monkeypatch):
+        import ffmpeg_quality_metrics.ffmpeg_quality_metrics as mod
+
+        def fake_run_command(cmd, dry_run=False, allow_error=False):
+            if "stream=avg_frame_rate" in cmd:
+                return ("0/0", "")
+            if "stream=r_frame_rate" in cmd:
+                return ("60/1", "")
+            return ("", "Stream #0:0: Video: h264, yuv420p, 320x240, 24 fps")
+
+        monkeypatch.setattr(mod, "run_command", fake_run_command)
+        assert mod.FfmpegQualityMetrics.get_framerate("video.mkv") == 24
+
+    def test_prefers_matching_average_rate(self, monkeypatch):
+        import ffmpeg_quality_metrics.ffmpeg_quality_metrics as mod
+
+        def fake_run_command(cmd, dry_run=False, allow_error=False):
+            if "stream=avg_frame_rate" in cmd:
+                return ("24000/1001", "")
+            if "stream=r_frame_rate" in cmd:
+                return ("60/1", "")
+            return ("", "Stream #0:0: Video: h264, yuv420p, 320x240, 23.98 fps")
+
+        monkeypatch.setattr(mod, "run_command", fake_run_command)
+        assert mod.FfmpegQualityMetrics.get_framerate("video.mkv") == pytest.approx(
+            24000 / 1001
+        )
 
     def test_raises_when_no_rate_anywhere(self, monkeypatch):
         # If neither the banner nor ffprobe yields a usable rate, the original
