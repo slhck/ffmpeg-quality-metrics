@@ -133,6 +133,26 @@ class TestCheckInputs:
         ffqm(clips["base"], clips["fps30"], framerate=25).check_inputs()
         assert not any("Frame rates differ" in w for w in _warnings(caplog))
 
+    def test_auto_framerate_zero_warns_like_default(self, clips, caplog):
+        ffqm(clips["base"], clips["fps30"], framerate=0).check_inputs()
+        warnings = _warnings(caplog)
+        assert any(
+            "Frame rates differ: distorted 30 fps, reference 25 fps" in w
+            for w in warnings
+        )
+        assert not any("Frame counts differ" in w for w in warnings)
+
+    def test_framerate_with_seek_does_not_suppress_mismatch(self, clips, caplog):
+        ffqm(
+            clips["base"], clips["fps30"], framerate=25, start_offset="0.04"
+        ).check_inputs()
+        warnings = _warnings(caplog)
+        assert any(
+            "Frame rates differ: distorted 30 fps, reference 25 fps" in w
+            for w in warnings
+        )
+        assert not any("Frame counts differ" in w for w in warnings)
+
     def test_frame_count_mismatch(self, clips, caplog):
         ffqm(clips["base"], clips["long"]).check_inputs()
         warnings = _warnings(caplog)

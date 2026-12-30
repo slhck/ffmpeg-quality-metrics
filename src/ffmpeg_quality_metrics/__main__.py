@@ -328,7 +328,7 @@ def main() -> None:
         from .gui import make_clip, write_report
 
         try:
-            fps = ffqm.framerate or (
+            fps = ffqm._forced_input_framerate or (
                 ffqm.input_info[0]["framerate"] if ffqm.input_info else None
             )
             clip = make_clip(cli_args.dist, ffqm.data, ffqm.global_stats)

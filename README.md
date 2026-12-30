@@ -288,6 +288,8 @@ ffmpeg-quality-metrics distorted.mp4 reference.y4m --start-offset f:100
 ```
 
 > [!IMPORTANT]
+> **Frame-rate override with seeking**: When `--start-offset` is used, the input `-r` override is omitted to avoid interfering with seeking. An explicit rate can still be used for `f:` offset conversion. Input frame-rate mismatch warnings and the report time axis use the actual source rates in that case.
+
 > **Seeking Accuracy**: When using `--start-offset`, seeking may not be frame-accurate due to keyframe constraints in the video encoding. FFmpeg seeks to the nearest keyframe before the specified position and then decodes from there. For frame-accurate seeking, choose inputs that are all-I-frames like Y4M or FFV1.
 
 ### VMAF-specific Settings

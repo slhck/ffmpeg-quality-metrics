@@ -176,3 +176,27 @@ def test_standalone_html_protects_saved_results(tmp_path):
     assert scores.read_bytes() == original
     assert result.returncode == 2
     assert "--html must differ from the input files" in result.stderr
+
+
+def test_html_framerate_override_is_not_applied_when_seeking(tmp_path):
+    report = tmp_path / "seek.html"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ffmpeg_quality_metrics",
+            "tests/dist-854x480.mkv",
+            "tests/ref-1280x720.mkv",
+            "--start-offset",
+            "0.04",
+            "--framerate",
+            "30",
+            "--html",
+            str(report),
+            "--no-summary",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    # The actual decoder rate is 25 fps: -r is not passed with a seek.
+    assert report_data(report)["framerate"] == 25
