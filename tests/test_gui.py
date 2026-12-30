@@ -180,17 +180,34 @@ def test_standalone_html_protects_saved_results(tmp_path):
 
 def test_html_framerate_override_is_not_applied_when_seeking(tmp_path):
     report = tmp_path / "seek.html"
+    # Keep the reference, distorted and requested rates distinct.
+    dist = tmp_path / "dist.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=128x72:rate=30:duration=1",
+            "-c:v",
+            "ffv1",
+            str(dist),
+        ],
+        check=True,
+    )
     subprocess.run(
         [
             sys.executable,
             "-m",
             "ffmpeg_quality_metrics",
-            "tests/dist-854x480.mkv",
+            str(dist),
             "tests/ref-1280x720.mkv",
             "--start-offset",
             "0.04",
             "--framerate",
-            "30",
+            "50",
             "--html",
             str(report),
             "--no-summary",
@@ -198,5 +215,4 @@ def test_html_framerate_override_is_not_applied_when_seeking(tmp_path):
         check=True,
         capture_output=True,
     )
-    # The actual decoder rate is 25 fps: -r is not passed with a seek.
-    assert report_data(report)["framerate"] == 25
+    assert report_data(report)["framerate"] == 30
