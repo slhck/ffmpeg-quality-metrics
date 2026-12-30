@@ -309,7 +309,7 @@ def main() -> None:
 
     if cli_args.output_file:
         try:
-            with open(cli_args.output_file, "w") as f:
+            with open(cli_args.output_file, "w", encoding="utf-8") as f:
                 f.write(output_data)
             logger.info(f"Output written to {cli_args.output_file}")
         except Exception as e:

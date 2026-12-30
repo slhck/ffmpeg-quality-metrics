@@ -281,6 +281,9 @@ class TestMetrics:
         # Check that CSV output is not empty
         assert csv_output.strip() != ""
 
+        # Otherwise lines end with "\r\r\n" when written to a file on Windows
+        assert "\r" not in csv_output
+
         # Parse CSV properly using csv module
         csv_reader = csv.reader(StringIO(csv_output))
         rows = list(csv_reader)
