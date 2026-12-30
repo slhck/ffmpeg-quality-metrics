@@ -176,3 +176,43 @@ def test_standalone_html_protects_saved_results(tmp_path):
     assert scores.read_bytes() == original
     assert result.returncode == 2
     assert "--html must differ from the input files" in result.stderr
+
+
+def test_html_framerate_override_is_not_applied_when_seeking(tmp_path):
+    report = tmp_path / "seek.html"
+    # Keep the reference, distorted and requested rates distinct.
+    dist = tmp_path / "dist.mkv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=128x72:rate=30:duration=1",
+            "-c:v",
+            "ffv1",
+            str(dist),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ffmpeg_quality_metrics",
+            str(dist),
+            "tests/ref-1280x720.mkv",
+            "--start-offset",
+            "0.04",
+            "--framerate",
+            "50",
+            "--html",
+            str(report),
+            "--no-summary",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    assert report_data(report)["framerate"] == 30

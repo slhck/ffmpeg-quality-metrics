@@ -328,8 +328,9 @@ def main() -> None:
         from .gui import make_clip, write_report
 
         try:
-            fps = ffqm.framerate or (
-                ffqm.input_info[0]["framerate"] if ffqm.input_info else None
+            # The distorted video drives the metric filters' frame sequence.
+            fps = ffqm._forced_input_framerate or (
+                ffqm.input_info[1]["framerate"] if ffqm.input_info else None
             )
             clip = make_clip(cli_args.dist, ffqm.data, ffqm.global_stats)
             write_report([clip], fps, cli_args.html, open_browser=cli_args.gui)

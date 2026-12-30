@@ -288,6 +288,8 @@ ffmpeg-quality-metrics distorted.mp4 reference.y4m --start-offset f:100
 ```
 
 > [!IMPORTANT]
+> With `--start-offset`, `-r` converts frame offsets such as `f:100` to seconds. It leaves the input frame rates unchanged. The tool warns if those rates differ, and the HTML report uses the distorted video's frame rate for its time axis.
+
 > **Seeking Accuracy**: When using `--start-offset`, seeking may not be frame-accurate due to keyframe constraints in the video encoding. FFmpeg seeks to the nearest keyframe before the specified position and then decodes from there. For frame-accurate seeking, choose inputs that are all-I-frames like Y4M or FFV1.
 
 ### VMAF-specific Settings

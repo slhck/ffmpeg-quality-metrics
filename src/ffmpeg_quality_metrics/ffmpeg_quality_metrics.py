@@ -563,19 +563,30 @@ class FfmpegQualityMetrics:
                 "which affects the metric values."
             )
 
+    @property
+    def _forced_input_framerate(self) -> float | None:
+        """Rate actually passed as an input override, not a seek conversion rate."""
+        if self.start_offset is None and self.framerate:
+            return self.framerate
+        return None
+
     def _check_framerate(self, ref_info: InputInfo, dist_info: InputInfo) -> None:
         """
         Warn if the frame rates differ and no frame rate is forced.
         """
         ref_fps = ref_info["framerate"]
         dist_fps = dist_info["framerate"]
-        if ref_fps is None or dist_fps is None or self.framerate is not None:
+        if (
+            ref_fps is None
+            or dist_fps is None
+            or self._forced_input_framerate is not None
+        ):
             return
         if not math.isclose(ref_fps, dist_fps, abs_tol=1e-3):
             logger.warning(
                 f"Frame rates differ: distorted {dist_fps:g} fps, reference {ref_fps:g} fps. "
                 "Frames will not line up in time, so the metrics will be inaccurate. "
-                "Convert both inputs to the same frame rate, or force one with the -r option."
+                "Convert both inputs to the same frame rate, or force one with the -r option without --start-offset."
             )
 
     def _check_duration(self, ref_info: InputInfo, dist_info: InputInfo) -> None:
@@ -591,7 +602,7 @@ class FfmpegQualityMetrics:
         ref_fps = ref_info["framerate"]
         dist_fps = dist_info["framerate"]
         # frame counts are only comparable if frames are paired one by one
-        same_framerate = self.framerate is not None or (
+        same_framerate = self._forced_input_framerate is not None or (
             ref_fps is not None
             and dist_fps is not None
             and math.isclose(ref_fps, dist_fps, abs_tol=1e-3)
@@ -623,7 +634,11 @@ class FfmpegQualityMetrics:
         # tolerate a difference of one frame
         known_fps = [
             fps
-            for fps in (self.framerate, ref_info["framerate"], dist_info["framerate"])
+            for fps in (
+                self._forced_input_framerate,
+                ref_info["framerate"],
+                dist_info["framerate"],
+            )
             if fps
         ]
         tolerance = 1 / min(known_fps) if known_fps else 0.05
