@@ -152,7 +152,7 @@ ffmpeg-quality-metrics distorted.mp4 reference.avi --metrics psnr ssim vmaf
 
 Specify multiple metrics by separating them with a space (e.g., in the above example, `psnr ssim vmaf`).
 
-Here, VMAF uses the default model. You can specify a different model with the [`--vmaf-model` option](#specifying-vmaf-model). VMAF also allows you to calculate even [more additional features](https://github.com/Netflix/vmaf/blob/master/resource/doc/features.md) as submetrics. You can enable these with the [`--vmaf-features` option](#specifying-vmaf-model-params).
+Here, VMAF uses the default model. You can specify a different model with the [`--vmaf-model` option](#specifying-vmaf-model). VMAF also allows you to calculate even [more additional features](https://github.com/Netflix/vmaf/blob/master/resource/doc/features.md) as submetrics. You can enable these with the [`--vmaf-features` option](#specifying-vmaf-features).
 
 ### Extended Options
 
@@ -571,7 +571,7 @@ Non-finite frame values, such as PSNR for identical frames, are written as `null
 
 The `global` key contains global statistics for each metric and its submetrics.
 
-See the [`example.json`](test/example.json) file for an example of the output.
+See the [`example.json`](tests/example.json) file for an example of the output.
 
 ### CSV Output
 
